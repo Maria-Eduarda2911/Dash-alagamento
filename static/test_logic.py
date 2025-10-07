@@ -1,0 +1,102 @@
+import pytest
+from app.logic import calcular_risco_bairro
+from app.services import DadosChuva, DadosNivelMar
+
+# --- Dados de Teste ---
+
+# Bairro com vulnerabilidade padrão (1.0)
+bairro_padrao = {
+    "id": 1,
+    "nome": "Bairro Padrão",
+    "vulnerabilidade": 1.0
+}
+
+# Bairro com alta vulnerabilidade
+bairro_vulneravel = {
+    "id": 2,
+    "nome": "Bairro Vulnerável",
+    "vulnerabilidade": 1.5
+}
+
+# --- Casos de Teste ---
+
+def test_cenario_baixo_risco():
+    """
+    Testa um cenário onde todos os fatores são baixos, esperando um risco BAIXO.
+    """
+    dados_chuva = DadosChuva(precipitacao_1h=1.0, precipitacao_24h=5.0)
+    dados_mar = DadosNivelMar(nivel=1.0)
+    
+    resultado = calcular_risco_bairro(bairro_padrao, dados_chuva, dados_mar)
+    
+    assert resultado["nivel_risco"] == "BAIXO"
+    assert "Condições normais, mas fique atento" in resultado["recomendacoes"]
+    assert resultado["probabilidade_alagamento"] < 40
+
+def test_cenario_risco_moderado_chuva_1h():
+    """
+    Testa um cenário de risco MODERADO devido à chuva intensa na última hora.
+    """
+    # Chuva de 1h (10mm) está acima do limiar moderado (5.0)
+    dados_chuva = DadosChuva(precipitacao_1h=10.0, precipitacao_24h=10.0)
+    dados_mar = DadosNivelMar(nivel=1.0)
+    
+    resultado = calcular_risco_bairro(bairro_padrao, dados_chuva, dados_mar)
+    
+    assert resultado["nivel_risco"] == "MODERADO"
+    assert resultado["probabilidade_alagamento"] >= 40
+    assert resultado["probabilidade_alagamento"] < 70
+
+def test_cenario_risco_alto_combinacao():
+    """
+    Testa um cenário de risco ALTO devido à combinação de chuva forte e maré alta.
+    """
+    # Chuva de 24h (80mm) e maré (2.3m) estão acima do limiar alto
+    dados_chuva = DadosChuva(precipitacao_1h=10.0, precipitacao_24h=80.0)
+    dados_mar = DadosNivelMar(nivel=2.3)
+    
+    resultado = calcular_risco_bairro(bairro_padrao, dados_chuva, dados_mar)
+    
+    assert resultado["nivel_risco"] == "ALTO"
+    assert "Evite sair de casa, especialmente em áreas baixas" in resultado["recomendacoes"]
+    assert any("Evite sair de casa" in rec for rec in resultado["recomendacoes"])
+    assert resultado["probabilidade_alagamento"] >= 70
+
+def test_cenario_risco_alto_por_vulnerabilidade():
+    """
+    Testa se um bairro muito vulnerável atinge risco ALTO mesmo com chuvas moderadas.
+    """
+    # Chuvas e maré em níveis moderados
+    dados_chuva = DadosChuva(precipitacao_1h=12.0, precipitacao_24h=50.0)
+    dados_mar = DadosNivelMar(nivel=2.0)
+    
+    # A vulnerabilidade de 1.5 deve amplificar o risco
+    resultado = calcular_risco_bairro(bairro_vulneravel, dados_chuva, dados_mar)
+    
+    assert resultado["nivel_risco"] == "ALTO"
+    assert resultado["probabilidade_alagamento"] >= 70
+
+def test_sem_chuva_e_mare_baixa():
+    """
+    Testa o cenário ideal, sem chuva e com maré baixa, esperando risco mínimo.
+    """
+    dados_chuva = DadosChuva(precipitacao_1h=0.0, precipitacao_24h=0.0)
+    dados_mar = DadosNivelMar(nivel=0.5)
+    
+    resultado = calcular_risco_bairro(bairro_padrao, dados_chuva, dados_mar)
+    
+    assert resultado["nivel_risco"] == "BAIXO"
+    assert resultado["probabilidade_alagamento"] == 0
+
+def test_dados_de_saida_consistentes():
+    """
+    Verifica se a função retorna todos os campos esperados no dicionário.
+    """
+    dados_chuva = DadosChuva(precipitacao_1h=1.0, precipitacao_24h=5.0, estacao_fonte="Teste")
+    dados_mar = DadosNivelMar(nivel=1.0)
+    
+    resultado = calcular_risco_bairro(bairro_padrao, dados_chuva, dados_mar)
+    
+    campos_esperados = ["id", "nome", "vulnerabilidade", "nivel_risco", "probabilidade_alagamento", "precipitacao_1h", "precipitacao_24h", "nivel_mar", "estacao_fonte", "recomendacoes"]
+    for campo in campos_esperados:
+        assert campo in resultado

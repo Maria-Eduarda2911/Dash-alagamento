@@ -1,0 +1,6 @@
+fastapi
+uvicorn[standard]
+httpx
+redis[hiredis]
+fastapi-cache2
+pydantic-settings

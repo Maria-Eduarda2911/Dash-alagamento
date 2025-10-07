@@ -1,0 +1,26 @@
+version: '3.8'
+
+services:
+  # Serviço da aplicação FastAPI
+  api:
+    build: .
+    container_name: alagamento-recife-api
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
+    volumes:
+      - .:/app
+      - ./logs:/app/logs
+    ports:
+      - "8000:8000"
+    environment:
+      # Aponta a aplicação para o serviço Redis dentro da rede Docker
+      - REDIS_URL=redis://redis:6379/0
+    depends_on:
+      - redis
+
+  # Serviço do Redis (Cache)
+  redis:
+    image: "redis:alpine"
+    container_name: alagamento-recife-redis
+    ports:
+      # Expõe a porta do Redis para o host, caso queira conectar com um cliente externo
+      - "6379:6379"
