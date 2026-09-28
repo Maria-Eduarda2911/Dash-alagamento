@@ -9,8 +9,9 @@ class Settings(BaseSettings):
     # URL do Redis para cache (com valor padrão para desenvolvimento)
     REDIS_URL: str = "redis://localhost:6379/0"
 
-    # URLs das APIs externas (valores padrão que serão substituídos pelas variáveis de ambiente)
-    APAC_API_URL: str = "https://geoportal.apac.pe.gov.br/arcgis/rest/services/Monitoramento/Monitoramento_Hidrometeorologico_APAC/FeatureServer/0/query?f=json&where=1%3D1&outFields=*"
+    # URLs das APIs externas
+    # Atenção: Adicione o caminho final correto da rota de chuvas após o ".br/" 
+    APAC_API_URL: str = "https://api.apac.pe.gov.br" 
     NIVEL_MAR_API_URL: str = "https://tabuademares.com/br/pernambuco/recife"
 
     model_config = SettingsConfigDict(

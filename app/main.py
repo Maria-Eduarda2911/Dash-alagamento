@@ -16,7 +16,7 @@ from fastapi_cache.decorator import cache
 # Importações da nova estrutura
 from .settings import settings
 from .core import BAIRROS_BASE
-from .services import fetch_all_dados_chuva_apac, fetch_dados_nivel_mar, fetch_pontos_alagamento_waze, DadosChuva, DadosNivelMar, fetch_dados_radares_apac, DadosRadar, PontoAlagamento, RADARES_APAC
+from .services import fetch_all_dados_chuva_apac, fetch_dados_nivel_mar, fetch_pontos_alagamento_waze, DadosChuva, DadosNivelMar, fetch_dados_radares_apac, DadosRadar, PontoAlagamento
 from .logic import calcular_risco_bairro, RiskConfig, current_risk_config
 from .geo_utils import get_bairros_geojson, load_bairros_data
 from .utils import haversine_distance
@@ -41,16 +41,12 @@ def safe_cache(expire: int, namespace: str):
     A verificação é feita em tempo de execução da requisição.
     """
     def decorator(func):
-        # O functools.wraps preserva metadados da função original (nome, docstring, etc.)
         @functools.wraps(func)
         async def wrapper(*args, **kwargs):
-            # A verificação do backend do cache é feita aqui, no momento da requisição.
             if FastAPICache._backend:
-                # Se o cache estiver ativo, aplica o decorador de cache real.
                 cached_func = cache(expire=expire, namespace=namespace)(func)
                 return await cached_func(*args, **kwargs)
             
-            # Se o cache não estiver ativo, executa a função original diretamente.
             logger.warning("Cache desativado. Executando função sem cache.")
             return await func(*args, **kwargs)
         return wrapper
@@ -89,13 +85,13 @@ async def get_dados_dinamicos():
     """API que retorna dados dinâmicos dos bairros, consumindo serviços externos."""
     try:
         # 1. Buscar dados externos em paralelo para otimizar o tempo
-        logger.info("CACHE MISS: Buscando dados externos em tempo real...")
-        # Otimização: Chamamos a função de scraping da APAC apenas uma vez
+        logger.info("CACHE MISS: Buscando dados externos em tempo real das APIs oficiais...")
+        
         tasks = [
             fetch_dados_nivel_mar(), 
             fetch_pontos_alagamento_waze(), 
             fetch_all_dados_chuva_apac(),
-            fetch_dados_radares_apac() # Adicionada a busca pelos dados dos radares
+            fetch_dados_radares_apac() 
         ]
         
         results = await asyncio.gather(*tasks, return_exceptions=True)
@@ -108,10 +104,9 @@ async def get_dados_dinamicos():
             logger.error(f"Falha ao buscar dados do nível do mar: {dados_mar_result}")
             raise HTTPException(status_code=503, detail="Serviço de dados do nível do mar indisponível.")
         
-        # Garantir que dados_mar seja do tipo correto
         if isinstance(dados_mar_result, DadosNivelMar):
             dados_mar = dados_mar_result
-        else: # Se a busca falhar, usamos um valor padrão seguro
+        else: 
             dados_mar = DadosNivelMar()
 
         # Processar dados de pontos de alagamento
@@ -126,7 +121,7 @@ async def get_dados_dinamicos():
         # Processar dados dos radares
         if isinstance(radares_result, Exception):
             logger.warning(f"Falha ao buscar dados dos radares: {radares_result}")
-            radares = [] # Define uma lista vazia em caso de erro
+            radares = [] 
         elif isinstance(radares_result, list):
             radares = [radar.model_dump() for radar in radares_result]
         else:
@@ -134,9 +129,8 @@ async def get_dados_dinamicos():
 
         # Processar dados de chuva para cada bairro
         dados_chuva_por_bairro = {}
-        # Verifica se a busca foi bem-sucedida E se retornou algum dado.
+        
         if isinstance(todos_dados_chuva, dict) and todos_dados_chuva:
-            # A nova API já fornece as coordenadas, então podemos usá-las diretamente.
             estacoes_com_coords = [
                 {
                     "nome": nome.title(), "lat": dados.latitude, "lon": dados.longitude, "dados": dados
@@ -147,23 +141,19 @@ async def get_dados_dinamicos():
             
             for bairro in BAIRROS_BASE:
                 if estacoes_com_coords and bairro.get("centro"):
-                    # Ordena as estações pela distância ao centro do bairro
                     estacoes_ordenadas = sorted(
                         estacoes_com_coords,
                         key=lambda est: haversine_distance(bairro["centro"][0], bairro["centro"][1], est["lat"], est["lon"])
                     )
 
-                    # Pega as N estações mais próximas (ex: 3)
                     n_estacoes_proximas = estacoes_ordenadas[:3]
 
                     total_peso = 0
                     chuva_1h_ponderada = 0
                     chuva_24h_ponderada = 0
                     
-                    # Implementação do método de Ponderação pelo Inverso da Distância (IDW)
                     for estacao in n_estacoes_proximas:
-                        dist = haversine_distance(bairro["centro"][0], bairro["centro"][1], est["lat"], est["lon"])
-                        # Evita divisão por zero se o bairro estiver exatamente na estação
+                        dist = haversine_distance(bairro["centro"][0], bairro["centro"][1], estacao["lat"], estacao["lon"])
                         peso = 1 / (dist ** 2) if dist > 0 else 1000
 
                         total_peso += peso
@@ -188,12 +178,9 @@ async def get_dados_dinamicos():
                             "fontes": estacoes_usadas_info
                         }
                 elif bairro.get("centro"):
-                    # Se não houver estações ou coordenadas do bairro, usa fallback
                     logger.warning(f"Nenhuma estação da APAC encontrada para o bairro '{bairro['nome']}'. Usando dados de fallback.")
                     dados_chuva_por_bairro[bairro["id"]] = {"dados": DadosChuva(), "fontes": []}
         else:
-            # Se a API da APAC não retornar dados de chuva (ex: lista vazia), não é um erro fatal.
-            # Apenas registramos o aviso e continuamos. O loop de processamento usará DadosChuva() padrão (zerado).
             logger.warning("Nenhum dado de chuva foi retornado pela API da APAC. Assumindo precipitação zero.")
                 
         # 2. Processar e calcular o risco para cada bairro
@@ -203,12 +190,11 @@ async def get_dados_dinamicos():
             dados_chuva = dados_chuva_info["dados"]
             
             bairro_com_risco = calcular_risco_bairro(bairro_base, dados_chuva, dados_mar)
-            bairro_com_risco["rpa"] = bairro_base.get("rpa") # Adiciona a RPA para o frontend
+            bairro_com_risco["rpa"] = bairro_base.get("rpa") 
             bairro_com_risco["estacoes_proximas"] = dados_chuva_info["fontes"]
             bairros_processados.append(bairro_com_risco)
 
         # 3. Montar a resposta final
-        # A lógica de alerta geral foi simplificada para maior clareza
         alto = len([b for b in bairros_processados if b["nivel_risco"] == "ALTO"])
         moderado = len([b for b in bairros_processados if b["nivel_risco"] == "MODERADO"])
         baixo = len([b for b in bairros_processados if b["nivel_risco"] == "BAIXO"])
@@ -239,7 +225,7 @@ async def get_dados_dinamicos():
                 "area_total_km2": round(sum(b["area_km2"] for b in bairros_processados), 2)
             },
             "metadados": {
-                "fonte_dados": "APAC, Tábua de Marés, Waze/COP",
+                "fonte_dados": "APAC (API Oficial), Waze/COP",
                 "ultima_atualizacao": datetime.now().strftime("%d/%m/%Y %H:%M:%S")
             }
         }
@@ -270,7 +256,7 @@ async def get_dados_radares():
     """
     try:
         radares = await fetch_dados_radares_apac()
-        radares_data = [radar.model_dump() for radar in radares] # Usar Pydantic para conversão
+        radares_data = [radar.model_dump() for radar in radares]
         return JSONResponse(content=radares_data)
     except Exception as e:
         logger.error(f"❌ Erro ao carregar dados dos radares: {e}")
@@ -307,11 +293,9 @@ async def update_risk_config(new_config: RiskConfig):
     """
     logger.info("🚨 Recebida solicitação para atualizar a configuração de risco.")
     
-    # Atualiza cada campo da configuração global com os novos valores
     for field, value in new_config.model_dump().items():
         setattr(current_risk_config, field, value)
 
-    # Invalida o cache para forçar o recálculo com a nova configuração na próxima requisição
     await FastAPICache.clear(namespace="dados_bairros")
     
     logger.info("✅ Configuração de risco atualizada e cache invalidado.")
