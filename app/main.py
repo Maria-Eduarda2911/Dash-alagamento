@@ -33,18 +33,14 @@ from .logic import calcular_risco_bairro, RiskConfig, current_risk_config
 from .geo_utils import get_bairros_geojson, load_bairros_data
 from .utils import haversine_distance
 
-# Configurar logging
-log_directory = "logs"
-if not os.path.exists(log_directory):
-    os.makedirs(log_directory)
-
+# Configurar logging (Compatível com o Vercel - apenas StreamHandler para evitar erro de Read-only)
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s - %(levelname)s - %(name)s - %(message)s",
     handlers=[
-        logging.FileHandler(f"{log_directory}/app.log"),
-        logging.StreamHandler()
-    ])
+        logging.StreamHandler(sys.stdout)
+    ]
+)
 logger = logging.getLogger(__name__)
 
 # Quantas estações entram na interpolação de cada bairro e a que distância máxima (km).
