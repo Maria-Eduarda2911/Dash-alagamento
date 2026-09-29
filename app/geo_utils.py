@@ -5,37 +5,39 @@ from typing import List, Dict, Any
 
 def _load_static_data():
     base_dir = os.path.dirname(__file__)
-    geojson_path = os.path.join(base_dir, "..", "bairros.geojson") # Ou o caminho para o seu geojson na raiz
-    csv_path = os.path.join(base_dir, "..", "bairros.csv")
+    geojson_path = os.path.join(base_dir, "..", "bairros.geojson")
     
-    # Se não tiver um .geojson separado, pode gerá-lo uma vez localmente a partir do seu shapefile
     if not os.path.exists(geojson_path):
         geojson_path = os.path.join(base_dir, "bairros.geojson")
 
     with open(geojson_path, "r", encoding="utf-8") as f:
         geojson_data = json.load(f)
 
-    if os.path.exists(csv_path):
-        bairros_csv = pd.read_csv(csv_path)
-    else:
-        # Extrai propriedades direto do GeoJSON se não houver CSV
-        rows = []
-        for feature in geojson_data.get("features", []):
-            props = feature.get("properties", {})
-            rows.append(props)
-        bairros_csv = pd.DataFrame(rows)
-
     bairros_data = []
-    for _, row in bairros_csv.iterrows():
+    
+    for idx, feature in enumerate(geojson_data.get("features", [])):
+        props = feature.setdefault("properties", {})
+        
+        # Pega o ID correto do GeoJSON (CBAIRRCODI ou OBJECTID)
+        bairro_cod = int(props.get('CBAIRRCODI') or props.get('OBJECTID') or idx + 1)
+        
+        # O NOME REAL DO BAIRRO está nesta chave exata no seu GeoJSON fornecido:
+        bairro_nom = props.get('EBAIRRNOME') or props.get('EBAIRRNOMEOF') or f"Bairro {bairro_cod}"
+        
+        # Normaliza as chaves para que tanto o Python quanto o JavaScript encontrem sem erro
+        props['bairro_cod'] = bairro_cod
+        props['bairro_nom'] = str(bairro_nom).title()  # Deixa com Inicial Maiúscula (ex: "Curado")
+        props['nome'] = str(bairro_nom).title()
+        props['id'] = bairro_cod
+
         bairro_info = {
-            'id': int(row.get('bairro_cod', 0)),
-            'nome': row.get('bairro_nom', ''),
-            'rpa': int(row.get('rpa', 1)),
-            'microrregiao': int(row.get('microrregi', 1)),
-            'nome_normalizado': row.get('bairro_n_1', str(row.get('bairro_nom', ''))),
-            'vulnerabilidade': float(row.get('vulnerabilidade', 1.0)),
-            'area_km2': float(row.get('area_km2', 1.0)),
-            'centro': [-8.0476, -34.8770] # Coordenada padrão de fallback para o centro de Recife
+            'id': bairro_cod,
+            'nome': str(bairro_nom).title(),
+            'rpa': int(props.get('CRPAAACODI', 1)),
+            'microrregiao': int(props.get('CMICROCODI', 1)),
+            'vulnerabilidade': 1.0,
+            'area_km2': round(float(props.get('DB2GSE.ST_Area(SHAPE)', 1000000)) / 1_000_000, 2),
+            'centro': [-8.0476, -34.8770]
         }
         bairros_data.append(bairro_info)
     

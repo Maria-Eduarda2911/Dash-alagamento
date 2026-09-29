@@ -1,6 +1,4 @@
-from .geo_utils import load_bairros_data
-
-# Carrega os dados dos bairros a partir dos arquivos locais (CSV e Shapefile)
+from app.geo_utils import load_bairros_data# Carrega os dados dos bairros a partir dos arquivos locais (CSV e Shapefile)
 # Esta função já retorna uma lista de dicionários com id, nome, rpa, etc.
 ALL_BAIRROS_DATA = load_bairros_data()
 
