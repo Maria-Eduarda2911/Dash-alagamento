@@ -151,10 +151,8 @@ app = FastAPI(title="Previsão de Alagamentos - Recife", lifespan=lifespan)
 # Servir arquivos estáticos
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
-
 @app.get("/")
 async def root():
-    """Serve a página principal"""
     return FileResponse("static/index.html")
 
 
