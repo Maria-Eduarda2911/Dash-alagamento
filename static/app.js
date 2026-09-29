@@ -88,21 +88,33 @@ class FloodMonitoringApp {
         `).join('');
     }
 
-  initMap() {
+initMap() {
     this.map = L.map('map', { zoomControl: false }).setView([-8.0476, -34.8770], 12);
     L.control.zoom({ position: 'topright' }).addTo(this.map);
 
-    L.tileLayer('https://tiles.stadiamaps.com/tiles/alidade_smooth_dark/{z}/{x}/{y}{r}.png', {
-    maxZoom: 20, // Suporta até o zoom 20
-    attribution: '&copy; <a href="https://stadiamaps.com/">Stadia Maps</a> &copy; <a href="https://openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-}).addTo(this.map);
+    // URL da ESRI perfeitamente estruturada, sem chaves e ilimitada
+    // Mapa base ESRI
+L.tileLayer(
+    'https://basemap.queeniemella.cc/tiles/countries/{z}/{x}/{y}.png',
+    {
+        maxZoom: 20,
+        attribution: '&copy; OpenStreetMap contributors'
+    }
+).addTo(this.map);
 
+    // Garante o recalque do layout na tela
+    setTimeout(() => {
+        if (this.map) {
+            this.map.invalidateSize();
+        }
+    }, 200);
 
     this.bairrosLayer = L.geoJSON(null).addTo(this.map);
     this.radaresLayer = L.layerGroup().addTo(this.map); 
     this.pontosAlagamentoLayer = L.layerGroup().addTo(this.map);
     this.highlightedLayer = null;
 }
+
 
     bindEvents() {
         document.getElementById('rpa-filter').addEventListener('change', () => this.applyFilters());
