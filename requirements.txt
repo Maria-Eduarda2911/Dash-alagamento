@@ -5,6 +5,5 @@ pydantic-settings
 redis
 jinja2
 httpx
-geopandas
-shapely
 fastapi-cache2
+pandas
