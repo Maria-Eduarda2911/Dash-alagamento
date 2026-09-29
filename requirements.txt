@@ -3,6 +3,7 @@ uvicorn
 pydantic
 pydantic-settings
 redis
-fastapi-cache2
 jinja2
 httpx
+geopandas
+shapely
