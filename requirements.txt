@@ -7,3 +7,4 @@ jinja2
 httpx
 geopandas
 shapely
+fastapi-cache2
