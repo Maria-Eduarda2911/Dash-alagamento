@@ -4,7 +4,17 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>S.M.A.R. • Dashboard de Monitoramento de Alagamentos - Recife</title>
-    
+
+    <!-- Aplica o tema salvo ANTES da página aparecer (evita o "flash" do tema escuro no tema claro) -->
+    <script>
+        try {
+            var temaSalvo = localStorage.getItem('smar-theme');
+            if (temaSalvo === 'light' || temaSalvo === 'dark') {
+                document.documentElement.setAttribute('data-theme', temaSalvo);
+            }
+        } catch (e) { /* localStorage indisponível: segue com o tema padrão */ }
+    </script>
+
     <!-- Tailwind CSS & Fontes -->
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -25,12 +35,13 @@
     <!-- Favicon -->
     <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>💧</text></svg>">
 
-    <!-- CSS Customizado -->
+    <!-- CSS Customizado (theme.css vem por último: tema claro e ajustes) -->
     <link rel="stylesheet" href="/static/style.css" />
+    <link rel="stylesheet" href="/static/theme.css" />
 </head>
 <body>
     <div class="dashboard-container">
-        
+
         <!-- SIDEBAR DE CONTROLE E FILTROS -->
         <aside class="sidebar">
             <div class="sidebar-header">
@@ -41,9 +52,14 @@
                         <span class="brand-subtitle">Recife • Monitoramento</span>
                     </div>
                 </div>
-                <button id="config-btn" class="icon-button" title="Configurações e Exportação PDF">
-                    <i class="fa-solid fa-file-pdf"></i>
-                </button>
+                <div class="header-actions">
+                    <button id="theme-btn" class="icon-button" title="Alternar tema claro/escuro" aria-label="Alternar tema claro/escuro">
+                        <i class="fa-solid fa-sun"></i>
+                    </button>
+                    <button id="config-btn" class="icon-button" title="Configurações e Exportação PDF">
+                        <i class="fa-solid fa-file-pdf"></i>
+                    </button>
+                </div>
             </div>
 
             <!-- Filtros Rápidos -->
@@ -126,7 +142,7 @@
             <div class="main-grid">
                 <section class="map-section">
                     <div id="map"></div>
-                    
+
                     <!-- Legenda com Glassmorphism -->
                     <div class="map-legend">
                         <h4><i class="fa-solid fa-circle-info"></i> Legenda de Risco</h4>
@@ -192,9 +208,17 @@
             </div>
         </main>
     </div>
-    
+
     <!-- Modal do Bairro -->
-    <div id="bairro-modal" class="fixed inset-0 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 z-[2000] opacity-0 invisible transition-all duration-300"></div>
+    <div id="bairro-modal" class="modal-overlay">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 class="modal-title" id="modal-title"></h2>
+                <button id="modal-close" class="modal-close" aria-label="Fechar">&times;</button>
+            </div>
+            <div id="modal-body" class="modal-body"></div>
+        </div>
+    </div>
 
     <!-- Modal de Configurações -->
     <div id="config-modal" class="modal-overlay">

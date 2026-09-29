@@ -1,7 +1,16 @@
-// Define a cor padrão da fonte para todos os gráficos (Chart.js)
-Chart.defaults.color = '#FFFFFF';
+// Tema padrão quando o usuário ainda não escolheu (troque por 'light' se preferir começar claro)
+const TEMA_PADRAO = 'dark';
+const CHAVE_TEMA = 'smar-theme';
 
-// Unidade da velocidade do vento. A documentação da APAC não informa; 'm/s' é o padrão.
+// Mapas base (CARTO: gratuito, sem chave de API, com par escuro/claro)
+const TILES = {
+    dark: 'https://tiles.stadiamaps.com/tiles/alidade_smooth_dark/{z}/{x}/{y}{r}.png',
+    light: 'https://tiles.stadiamaps.com/tiles/alidade_smooth/{z}/{x}/{y}{r}.png'
+};
+const TILES_ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>';
+
+// Unidade da velocidade do vento. A documentação da APAC não informa; 'm/s' é o padrão
+// dos sensores meteorológicos. Se confirmar que é km/h, troque aqui.
 const UNIDADE_VENTO = 'm/s';
 
 class FloodMonitoringApp {
@@ -17,6 +26,9 @@ class FloodMonitoringApp {
         this.pontosAlagamentoLayer = null;
         this.riskChart = null;
         this.probabilityChart = null;
+        this.tileLayer = null;
+        this.theme = TEMA_PADRAO;
+        this.lastStats = null;
 
         this.riskColors = {
             ALTO: 'rgba(229, 62, 62, 1)',
@@ -27,6 +39,9 @@ class FloodMonitoringApp {
     }
 
     async init() {
+        this.injectModalStyles();
+        this.initTheme();
+        this.ensureBairroModal();
         this.initMap();
         this.bindEvents();
         await this.loadGeoData();
@@ -40,16 +55,18 @@ class FloodMonitoringApp {
         return valor !== null && valor !== undefined && valor !== '' && !Number.isNaN(Number(valor));
     }
 
+    // Texto simples (usado em tabelas e popups). Retorna '--' quando não há dado.
     formatarTexto(valor, unidade = '', casas = 1) {
         if (!this.temValor(valor)) return '--';
         return `${Number(valor).toFixed(casas)}${unidade ? ' ' + unidade : ''}`;
     }
 
+    // HTML para os cartões do modal. Mostra "S/ Dados" em cinza quando não há valor.
     renderMetrica(valor, unidade = '', casas = 1) {
         if (!this.temValor(valor)) {
-            return '<span class="text-zinc-500">-- (S/ Dados)</span>';
+            return '<span style="color: var(--text-secondary);">-- (S/ Dados)</span>';
         }
-        return `<span class="text-white font-bold">${this.formatarTexto(valor, unidade, casas)}</span>`;
+        return `<span>${this.formatarTexto(valor, unidade, casas)}</span>`;
     }
 
     grausParaCardeal(graus) {
@@ -63,64 +80,104 @@ class FloodMonitoringApp {
         return `${Number(graus).toFixed(0)}° (${this.grausParaCardeal(graus)})`;
     }
 
-    // ---------- Helpers de Design do Tailwind ----------
+    // ---------- Tema claro / escuro ----------
 
-    getThemeRisco(nivel) {
-        const temas = {
-            'ALTO': { bg: 'bg-red-500', text: 'text-red-950', border: 'border-red-800/40', cardBg: 'bg-red-950/20', bar: 'bg-red-500' },
-            'MODERADO': { bg: 'bg-amber-500', text: 'text-amber-950', border: 'border-amber-800/40', cardBg: 'bg-amber-950/20', bar: 'bg-amber-500' },
-            'BAIXO': { bg: 'bg-emerald-500', text: 'text-emerald-950', border: 'border-emerald-800/40', cardBg: 'bg-emerald-950/20', bar: 'bg-emerald-500' }
-        };
-        return temas[(nivel || '').toUpperCase()] || temas['BAIXO'];
+    // Lê uma variável CSS do tema atual (o canvas do Chart.js não entende var(--x))
+    cssVar(nome, reserva) {
+        const valor = getComputedStyle(document.documentElement).getPropertyValue(nome).trim();
+        return valor || reserva;
     }
 
-    renderLinhasTabelaTailwind(estacoes, colunas) {
-        const estacoesFiltradas = (estacoes || []).filter(e => e.distancia_km <= 8.5);
-        if (estacoesFiltradas.length === 0) {
-            return `<tr><td colspan="${colunas.length + 2}" class="py-4 text-center text-zinc-500">Nenhuma estação no raio de 8.5km.</td></tr>`;
-        }
-        return estacoesFiltradas.map(e => `
-            <tr>
-                <td class="py-2 text-zinc-200">${e.nome}</td>
-                <td class="text-right text-zinc-400">${this.formatarTexto(e.distancia_km, 'km', 1)}</td>
-                ${colunas.map(c => `<td class="text-right ${c.destaque ? 'text-cyan-400 font-medium' : 'text-zinc-300'}">${c.valor(e)}</td>`).join('')}
-            </tr>
-        `).join('');
+    initTheme() {
+        let tema = TEMA_PADRAO;
+        try {
+            const salvo = localStorage.getItem(CHAVE_TEMA);
+            if (salvo === 'light' || salvo === 'dark') tema = salvo;
+        } catch (e) { /* localStorage indisponível */ }
+        this.theme = tema;
+        document.documentElement.setAttribute('data-theme', tema);
+        this.updateThemeButton();
     }
 
-initMap() {
-    this.map = L.map('map', { zoomControl: false }).setView([-8.0476, -34.8770], 12);
-    L.control.zoom({ position: 'topright' }).addTo(this.map);
-
-    // URL da ESRI perfeitamente estruturada, sem chaves e ilimitada
-    // Mapa base ESRI
-L.tileLayer(
-    'https://basemap.queeniemella.cc/tiles/countries/{z}/{x}/{y}.png',
-    {
-        maxZoom: 20,
-        attribution: '&copy; OpenStreetMap contributors'
+    toggleTheme() {
+        this.applyTheme(this.theme === 'dark' ? 'light' : 'dark');
     }
-).addTo(this.map);
 
-    // Garante o recalque do layout na tela
-    setTimeout(() => {
+    applyTheme(tema) {
+        this.theme = tema;
+        document.documentElement.setAttribute('data-theme', tema);
+        try { localStorage.setItem(CHAVE_TEMA, tema); } catch (e) { /* ignora */ }
+        this.updateThemeButton();
+
+        // Troca o mapa base
         if (this.map) {
-            this.map.invalidateSize();
+            if (this.tileLayer) this.map.removeLayer(this.tileLayer);
+            this.tileLayer = this.criarTileLayer(tema).addTo(this.map);
+            this.tileLayer.bringToBack();
         }
-    }, 200);
 
-    this.bairrosLayer = L.geoJSON(null).addTo(this.map);
-    this.radaresLayer = L.layerGroup().addTo(this.map); 
-    this.pontosAlagamentoLayer = L.layerGroup().addTo(this.map);
-    this.highlightedLayer = null;
-}
+        // Gráficos precisam ser redesenhados para pegar as cores novas
+        if (this.lastStats) {
+            this.renderRiskDistributionChart(this.lastStats);
+            this.renderProbabilityByRpaChart(this.bairrosData);
+        }
+    }
 
+    updateThemeButton() {
+        const btn = document.getElementById('theme-btn');
+        if (!btn) return;
+        // Mostra o ícone do tema PARA O QUAL o clique vai levar
+        const paraClaro = this.theme === 'dark';
+        btn.innerHTML = `<i class="fa-solid ${paraClaro ? 'fa-sun' : 'fa-moon'}"></i>`;
+        btn.title = paraClaro ? 'Mudar para tema claro' : 'Mudar para tema escuro';
+    }
+
+    criarTileLayer(tema) {
+        return L.tileLayer(TILES[tema] || TILES.dark, {
+            maxZoom: 20,
+            subdomains: 'abcd',
+            attribution: TILES_ATTRIBUTION
+        });
+    }
+
+    // Garante a estrutura do modal do bairro (título, botão fechar e corpo), mesmo que o HTML não a tenha
+    ensureBairroModal() {
+        const modal = document.getElementById('bairro-modal');
+        if (!modal) return;
+        if (document.getElementById('modal-title') && document.getElementById('modal-body') && document.getElementById('modal-close')) return;
+        modal.className = 'modal-overlay';
+        modal.innerHTML = `
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2 class="modal-title" id="modal-title"></h2>
+                    <button id="modal-close" class="modal-close" aria-label="Fechar">&times;</button>
+                </div>
+                <div id="modal-body" class="modal-body"></div>
+            </div>`;
+    }
+
+    // ---------- Mapa e eventos ----------
+
+    initMap() {
+        this.map = L.map('map', { zoomControl: false }).setView([-8.0476, -34.8770], 12);
+        L.control.zoom({ position: 'topright' }).addTo(this.map);
+
+        // Mapa base conforme o tema
+        this.tileLayer = this.criarTileLayer(this.theme).addTo(this.map);
+
+        this.bairrosLayer = L.geoJSON(null).addTo(this.map);
+        this.radaresLayer = L.layerGroup().addTo(this.map); // Agora os radares ficam soltos e independentes!
+        this.pontosAlagamentoLayer = L.layerGroup().addTo(this.map);
+    }
 
     bindEvents() {
         document.getElementById('rpa-filter').addEventListener('change', () => this.applyFilters());
         document.getElementById('risk-filter').addEventListener('change', () => this.applyFilters());
         document.getElementById('refresh-btn').addEventListener('click', () => this.loadData(true));
+        const themeBtn = document.getElementById('theme-btn');
+        if (themeBtn) themeBtn.addEventListener('click', () => this.toggleTheme());
 
+        document.getElementById('modal-close').addEventListener('click', () => this.closeModal());
         document.getElementById('bairro-modal').addEventListener('click', (e) => {
             if (e.target.id === 'bairro-modal') this.closeModal();
         });
@@ -169,6 +226,14 @@ L.tileLayer(
         } catch (error) {
             console.error('Erro ao carregar dados:', error);
             alert('Não foi possível carregar os dados. Tente novamente mais tarde.');
+            const emptyData = {
+                bairros: [], radares: [], pontos_alagamento: [],
+                estatisticas: { total_bairros: 0, alto_risco: 0, moderado_risco: 0 },
+                previsao_gerada_em: new Date().toISOString()
+            };
+            this.bairrosData = []; this.radaresData = []; this.pontosAlagamentoData = [];
+            this.renderDashboard(emptyData);
+            this.applyFilters();
         } finally {
             refreshBtn.disabled = false;
             refreshBtn.innerHTML = '<i class="fa-solid fa-rotate"></i> Atualizar Dados';
@@ -209,6 +274,7 @@ L.tileLayer(
             alertBanner.style.display = 'none';
         }
 
+        this.lastStats = stats;
         this.renderRiskDistributionChart(stats);
         this.renderProbabilityByRpaChart(this.bairrosData);
     }
@@ -269,6 +335,7 @@ L.tileLayer(
             }
         });
 
+        // Adiciona Radares da APAC no mapa
         this.radaresData.forEach(radar => {
             const radarIcon = L.divIcon({
                 className: 'custom-div-icon',
@@ -282,42 +349,35 @@ L.tileLayer(
     }
 
     renderRiskDistributionChart(stats) {
+        Chart.defaults.color = this.cssVar('--text-secondary', '#A0A0A0');
         const ctx = document.getElementById('risk-chart').getContext('2d');
-        
-        // Destrói instância anterior para evitar sobreposição no canvas
-        if (this.riskChart) {
-            this.riskChart.destroy();
-        }
-
+        const data = {
+            labels: ['Alto Risco', 'Moderado', 'Baixo'],
+            datasets: [{
+                data: [stats.alto_risco, stats.moderado_risco, stats.baixo_risco],
+                backgroundColor: [this.riskColors.ALTO, this.riskColors.MODERADO, this.riskColors.BAIXO],
+                borderColor: this.cssVar('--dark-card', '#18181b'),
+                borderWidth: 4
+            }]
+        };
+        if (this.riskChart) this.riskChart.destroy();
         this.riskChart = new Chart(ctx, {
             type: 'doughnut',
-            data: {
-                labels: ['Alto Risco', 'Moderado', 'Baixo'],
-                datasets: [{
-                    data: [stats.alto_risco, stats.moderado_risco, stats.baixo_risco],
-                    backgroundColor: [this.riskColors.ALTO, this.riskColors.MODERADO, this.riskColors.BAIXO],
-                    borderWidth: 0
-                }]
-            },
+            data: data,
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
                 plugins: {
-                    legend: {
-                        position: 'bottom',
-                        labels: {
-                            color: '#ffffff', // 👈 Texto branco na legenda
-                            font: {
-                                size: 12,
-                                weight: '500'
-                            },
-                            padding: 12,
-                            usePointStyle: true
-                        }
-                    },
+                    legend: { display: true, position: 'bottom', labels: { color: this.cssVar('--text-secondary', '#A0A0A0') } },
                     tooltip: {
-                        titleColor: '#ffffff',
-                        bodyColor: '#ffffff'
+                        callbacks: {
+                            label: function(context) {
+                                const label = context.label || '';
+                                const value = context.raw || 0;
+                                const plural = value === 1 ? 'bairro' : 'bairros';
+                                return `${label}: ${value} ${plural}`;
+                            }
+                        }
                     }
                 }
             }
@@ -325,6 +385,8 @@ L.tileLayer(
     }
 
     renderProbabilityByRpaChart(bairros) {
+        Chart.defaults.color = this.cssVar('--text-secondary', '#A0A0A0');
+        const gridColor = this.cssVar('--border-color', '#27272a');
         const ctx = document.getElementById('probability-chart').getContext('2d');
         const rpaData = bairros.reduce((acc, bairro) => {
             const rpa = `RPA ${bairro.rpa}`;
@@ -344,7 +406,7 @@ L.tileLayer(
                 label: 'Prob. Média de Alagamento (%)',
                 data: sortedRpas.map(r => r.avgProb.toFixed(2)),
                 backgroundColor: 'rgba(0, 123, 255, 0.6)',
-                borderColor: 'var(--highlight-color, #FFFFFF)',
+                borderColor: this.cssVar('--accent-blue', '#2563eb'),
                 borderWidth: 1
             }]
         };
@@ -358,8 +420,8 @@ L.tileLayer(
                 responsive: true,
                 maintainAspectRatio: false,
                 scales: {
-                    x: { max: 100, grid: { color: 'var(--border-color)' } },
-                    y: { grid: { color: 'var(--border-color)' } }
+                    x: { max: 100, grid: { color: gridColor } },
+                    y: { grid: { color: gridColor } }
                 },
                 plugins: { legend: { display: false } }
             }
@@ -416,147 +478,211 @@ L.tileLayer(
         }
     }
 
-    // Modal Tailwind
+    // ---------- Design do modal do bairro ----------
+
+    // Injeta os estilos do modal uma única vez (usa as variáveis CSS do tema, com valores padrão de reserva)
+    injectModalStyles() {
+        if (document.getElementById('mb-styles')) return;
+        const style = document.createElement('style');
+        style.id = 'mb-styles';
+        style.textContent = `
+            .mb-hero{display:flex;flex-direction:column;gap:12px;padding:16px 18px;border-radius:12px;background:var(--dark-surface,#141417);border:1px solid var(--border-color,#333);border-left:5px solid var(--risk,#888)}
+            .mb-hero-top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+            .mb-eyebrow{font-size:.72rem;text-transform:uppercase;letter-spacing:.05em;color:var(--text-secondary,#A0A0A0)}
+            .mb-prob{display:flex;align-items:baseline;gap:8px}
+            .mb-prob-value{font-size:2rem;font-weight:800;line-height:1}
+            .mb-prob-label{font-size:.8rem;color:var(--text-secondary,#A0A0A0)}
+            .mb-bar{height:8px;border-radius:99px;background:var(--border-color,#27272a);overflow:hidden}
+            .mb-bar>span{display:block;height:100%;border-radius:99px;background:var(--risk,#888)}
+            .mb-section{margin-top:22px}
+            .mb-section-title{display:flex;align-items:center;gap:8px;margin:0 0 10px;font-size:.75rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--text-secondary,#A0A0A0)}
+            .mb-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
+            .mb-tile{display:flex;flex-direction:column;gap:4px;padding:12px 14px;border-radius:10px;background:var(--dark-surface,#141417);border:1px solid var(--border-color,#333);min-width:0}
+            .mb-label{display:flex;align-items:center;gap:6px;font-size:.72rem;text-transform:uppercase;letter-spacing:.04em;color:var(--text-secondary,#A0A0A0)}
+            .mb-label i{opacity:.8}
+            .mb-value{font-size:1.4rem;font-weight:700;line-height:1.2}
+            .mb-value small{font-size:.8rem;font-weight:500;color:var(--text-secondary,#A0A0A0);margin-left:3px}
+            .mb-value.mb-empty{font-size:1rem;font-weight:500;color:var(--text-secondary,#A0A0A0)}
+            .mb-sub{font-size:.75rem;color:var(--text-secondary,#A0A0A0)}
+            .mb-sub i{margin-right:4px}
+            .mb-details{margin-top:22px;border:1px solid var(--border-color,#333);border-radius:10px;background:transparent}
+            .mb-details summary{cursor:pointer;padding:12px 14px;font-size:.8rem;font-weight:600;color:var(--text-secondary,#A0A0A0);list-style:none;display:flex;align-items:center;gap:8px}
+            .mb-details summary::-webkit-details-marker{display:none}
+            .mb-details summary::before{content:'\\25B8';display:inline-block;transition:transform .15s}
+            .mb-details[open] summary::before{transform:rotate(90deg)}
+            .mb-details-body{padding:0 14px 14px}
+            .mb-table-title{margin:12px 0 6px;font-size:.78rem;color:var(--text-secondary,#A0A0A0)}
+            .mb-table{width:100%;border-collapse:collapse;font-size:.78rem}
+            .mb-table th{padding:5px 4px;text-align:right;font-weight:600;color:var(--text-secondary,#A0A0A0)}
+            .mb-table td{padding:6px 4px;text-align:right;border-top:1px solid var(--border-color,#333)}
+            .mb-table th:first-child,.mb-table td:first-child{text-align:left;word-break:break-word}
+            .mb-table td.mb-none{text-align:left;color:var(--text-secondary,#A0A0A0)}
+            .mb-note{margin:12px 0 0;font-size:.72rem;color:var(--text-secondary,#A0A0A0)}
+            .mb-reco{margin-top:22px;padding:14px 16px;border-radius:10px;background:var(--dark-surface,#141417);border:1px solid var(--border-color,#333)}
+            .mb-reco ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+            .mb-reco li{display:flex;gap:10px;align-items:flex-start;font-size:.9rem;line-height:1.35}
+            .mb-reco li i{margin-top:3px;color:var(--risk,#38A169);font-size:.8rem}
+        `;
+        document.head.appendChild(style);
+    }
+
+    // Cartão de métrica: ícone + rótulo, valor grande com unidade e uma linha de apoio opcional
+    metricaTile(icone, rotulo, valor, unidade = '', casas = 1, sub = '', corValor = '') {
+        const corpo = this.temValor(valor)
+            ? `<div class="mb-value"${corValor ? ` style="color: ${corValor};"` : ''}>${Number(valor).toFixed(casas)}${unidade ? `<small>${unidade}</small>` : ''}</div>`
+            : '<div class="mb-value mb-empty">S/ dados</div>';
+        return `
+            <div class="mb-tile">
+                <div class="mb-label"><i class="fa-solid ${icone}"></i>${rotulo}</div>
+                ${corpo}
+                ${sub ? `<div class="mb-sub">${sub}</div>` : ''}
+            </div>`;
+    }
+
+    // Vento: velocidade + seta que indica para onde o vento sopra (a APAC informa de onde ele vem)
+    tileVento(meteo) {
+        let sub = '';
+        if (this.temValor(meteo.vento_direcao)) {
+            const graus = Number(meteo.vento_direcao);
+            const rotacao = (graus + 180) % 360;
+            sub = `<i class="fa-solid fa-arrow-up" style="transform: rotate(${rotacao}deg);" title="Sentido em que o vento sopra"></i>vento de ${this.grausParaCardeal(graus)} (${graus.toFixed(0)}°)`;
+        }
+        return this.metricaTile('fa-wind', 'Vento', meteo.vento_velocidade, UNIDADE_VENTO, 1, sub);
+    }
+
+    // Tabela compacta (sem rolagem lateral). colunas = [{ titulo, valor(estacao) }]
+    renderTabelaCompacta(titulo, estacoes, colunas) {
+        let corpo;
+        if (!estacoes || estacoes.length === 0) {
+            corpo = `<tr><td class="mb-none" colspan="${colunas.length + 2}">Nenhuma estação a menos de 30 km.</td></tr>`;
+        } else {
+            corpo = estacoes.map(e => `
+                <tr>
+                    <td>${e.nome}</td>
+                    <td>${this.formatarTexto(e.distancia_km, 'km', 1)}</td>
+                    ${colunas.map(c => `<td>${c.valor(e)}</td>`).join('')}
+                </tr>`).join('');
+        }
+
+        return `
+            <div class="mb-table-title">${titulo}</div>
+            <table class="mb-table">
+                <thead>
+                    <tr>
+                        <th>Estação</th>
+                        <th>Dist.</th>
+                        ${colunas.map(c => `<th>${c.titulo}</th>`).join('')}
+                    </tr>
+                </thead>
+                <tbody>${corpo}</tbody>
+            </table>`;
+    }
+
+    renderTabelaChuva(estacoes) {
+        return this.renderTabelaCompacta(
+            'Estações pluviométricas',
+            estacoes,
+            [
+                { titulo: '1h', valor: e => this.formatarTexto(e.precipitacao_1h, 'mm', 1) },
+                { titulo: '3h', valor: e => this.formatarTexto(e.precipitacao_3h, 'mm', 1) },
+                { titulo: '6h', valor: e => this.formatarTexto(e.precipitacao_6h, 'mm', 1) },
+                { titulo: '24h', valor: e => this.formatarTexto(e.precipitacao_24h, 'mm', 1) }
+            ]
+        );
+    }
+
+    renderTabelaAtmosfera(estacoes) {
+        return this.renderTabelaCompacta(
+            'Estações atmosféricas',
+            estacoes,
+            [
+                { titulo: 'Temp.', valor: e => this.formatarTexto(e.temperatura, '°C', 1) },
+                { titulo: 'Umid.', valor: e => this.formatarTexto(e.umidade, '%', 0) },
+                { titulo: 'Vento', valor: e => this.formatarTexto(e.vento_velocidade, UNIDADE_VENTO, 1) },
+                { titulo: 'Dir.', valor: e => this.formatarDirecaoVento(e.vento_direcao) }
+            ]
+        );
+    }
+
     showBairroDetails(bairro) {
-        const modal = document.getElementById('bairro-modal');
-        const recomendacoesHtml = bairro.recomendacoes.map(rec => `<li class="ml-4 list-disc">${rec}</li>`).join('');
+        document.getElementById('modal-title').innerText = bairro.nome;
+        const modalBody = document.getElementById('modal-body');
+
         const meteo = bairro.meteo || {};
-        const tema = this.getThemeRisco(bairro.nivel_risco);
+        const corRisco = this.riskColors[bairro.nivel_risco] || 'rgba(128, 128, 128, 1)';
+        const probabilidade = Math.max(0, Math.min(100, Number(bairro.probabilidade_alagamento) || 0));
 
-        const tempoDecorrido = "Atualizado agora"; 
+        let corVulnerabilidade = '';
+        if (bairro.vulnerabilidade > 1.2) corVulnerabilidade = 'var(--accent-red, #E53E3E)';
+        else if (bairro.vulnerabilidade > 1.0) corVulnerabilidade = 'var(--accent-orange, #DD6B20)';
 
-        modal.innerHTML = `
-        <div class="bg-zinc-900 border border-zinc-800 text-zinc-100 rounded-2xl w-full max-w-2xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
-            
-            <!-- Cabeçalho -->
-            <div class="flex items-center justify-between px-6 py-4 border-b border-zinc-800 bg-zinc-900/80">
-                <div>
-                    <h2 class="text-lg font-semibold text-white flex items-center gap-2">
-                        <span>🌧️</span> Análise de Risco - ${bairro.nome}
-                    </h2>
-                    <p class="text-xs text-zinc-400 mt-0.5">RPA ${bairro.rpa} • ${tempoDecorrido}</p>
-                </div>
-                <button id="btn-close-modal" class="text-zinc-400 hover:text-white p-1 rounded-lg hover:bg-zinc-800 transition">✕</button>
-            </div>
+        const nChuva = (bairro.estacoes_proximas || []).length;
+        const subChuva = nChuva > 0
+            ? `${nChuva} ${nChuva === 1 ? 'estação' : 'estações'}`
+            : 'sem estações no raio';
 
-            <!-- Conteúdo com Rolagem Suave -->
-            <div class="p-6 overflow-y-auto space-y-6">
+        const recomendacoesHtml = (bairro.recomendacoes || [])
+            .map(rec => `<li><i class="fa-solid fa-check"></i><span>${rec}</span></li>`)
+            .join('');
 
-                <!-- 1. Hero Card: Risco & Probabilidade -->
-                <div class="${tema.cardBg} border ${tema.border} rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                    <div>
-                        <span class="text-xs font-medium uppercase tracking-wider text-zinc-400">Classificação Atual</span>
-                        <div class="flex items-center gap-3 mt-1">
-                            <span class="px-2.5 py-1 rounded-full text-xs font-bold ${tema.bg} ${tema.text}">${(bairro.nivel_risco || '').toUpperCase()}</span>
-                            <span class="text-2xl font-bold text-white">${bairro.probabilidade_alagamento}% <span class="text-xs font-normal text-zinc-400">probabilidade</span></span>
-                        </div>
-                    </div>
-                    <div class="sm:w-48 w-full">
-                        <div class="w-full bg-zinc-800 h-2.5 rounded-full overflow-hidden">
-                            <div class="${tema.bar} h-full rounded-full transition-all" style="width: ${bairro.probabilidade_alagamento}%"></div>
-                        </div>
-                        <span class="text-[11px] text-zinc-400 block mt-1 text-right">Limiar calculado</span>
-                    </div>
-                </div>
-
-                <!-- 2. Recomendações Prioritárias -->
-                <div class="bg-blue-950/20 border border-blue-900/30 rounded-xl p-3.5 flex items-start gap-3">
-                    <span class="text-blue-400 text-base mt-0.5">ℹ️</span>
-                    <div class="text-xs text-zinc-300 space-y-1 leading-relaxed w-full">
-                        <span class="font-semibold text-blue-300 block">Recomendações da Defesa Civil</span>
-                        <ul class="space-y-1 mt-1">
-                            ${recomendacoesHtml}
-                        </ul>
-                    </div>
-                </div>
-
-                <!-- 3. Indicadores Primários -->
-                <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                    <div class="bg-zinc-800/40 border border-zinc-800 p-3 rounded-xl">
-                        <span class="text-[11px] text-zinc-400 uppercase tracking-wide">Nível do Mar</span>
-                        <p class="text-lg font-bold text-white mt-1">${(bairro.nivel_mar || 0).toFixed(2)} <span class="text-xs font-normal text-zinc-400">m</span></p>
-                        <span class="text-[10px] text-zinc-500">Tábua de maré</span>
-                    </div>
-                    <div class="bg-zinc-800/40 border border-zinc-800 p-3 rounded-xl">
-                        <span class="text-[11px] text-zinc-400 uppercase tracking-wide">Vulnerabilidade</span>
-                        <p class="text-lg font-bold text-white mt-1">${(bairro.vulnerabilidade || 0).toFixed(2)}<span class="text-xs font-normal text-zinc-400">x</span></p>
-                        <span class="text-[10px] text-zinc-500">Fator local</span>
-                    </div>
-                    <div class="bg-zinc-800/40 border border-zinc-800 p-3 rounded-xl">
-                        <span class="text-[11px] text-zinc-400 uppercase tracking-wide">Chuva (1h)</span>
-                        <p class="text-lg font-bold text-white mt-1">${(meteo.chuva_1h || 0).toFixed(1)} <span class="text-xs font-normal text-zinc-400">mm</span></p>
-                        <span class="text-[10px] text-zinc-500">Tempo real</span>
-                    </div>
-                    <div class="bg-zinc-800/40 border border-zinc-800 p-3 rounded-xl">
-                        <span class="text-[11px] text-zinc-400 uppercase tracking-wide">Chuva (24h)</span>
-                        <p class="text-lg font-bold text-cyan-400 mt-1">${(meteo.chuva_24h || 0).toFixed(1)} <span class="text-xs font-normal text-zinc-400">mm</span></p>
-                        <span class="text-[10px] text-zinc-500">Acumulado</span>
-                    </div>
-                </div>
-
-                <!-- 4. Condições Atmosféricas -->
-                <div class="bg-zinc-800/20 border border-zinc-800/60 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
-                    <div>
-                        <span class="text-zinc-500">Temp:</span>
-                        <span class="text-zinc-200 font-semibold ml-1">${this.temValor(meteo.temperatura) ? meteo.temperatura.toFixed(1) + ' °C' : '--'}</span>
-                    </div>
-                    <div class="h-3 w-px bg-zinc-800 hidden sm:block"></div>
-                    <div>
-                        <span class="text-zinc-500">Umidade:</span>
-                        <span class="text-zinc-200 font-semibold ml-1">${this.temValor(meteo.umidade) ? meteo.umidade.toFixed(0) + '%' : '--'}</span>
-                    </div>
-                    <div class="h-3 w-px bg-zinc-800 hidden sm:block"></div>
-                    <div>
-                        <span class="text-zinc-500">Vento:</span>
-                        <span class="text-zinc-200 font-semibold ml-1">${this.temValor(meteo.vento_velocidade) ? meteo.vento_velocidade.toFixed(1) + ' ' + UNIDADE_VENTO : '--'}</span>
-                        <span class="text-zinc-500 ml-1">${this.temValor(meteo.vento_direcao) ? ' • ' + this.formatarDirecaoVento(meteo.vento_direcao) : ''}</span>
-                    </div>
-                </div>
-
-                <!-- 5. Dados de Interpolação -->
-                <details class="group bg-zinc-800/20 border border-zinc-800/60 rounded-xl overflow-hidden transition">
-                    <summary class="flex items-center justify-between p-4 cursor-pointer text-xs font-medium text-zinc-300 hover:text-white select-none">
-                        <span class="flex items-center gap-2">
-                            <span>📡</span> Detalhes das Estações (IDW)
-                        </span>
-                        <span class="text-zinc-500 group-open:rotate-180 transition-transform">▼</span>
-                    </summary>
-                    
-                    <div class="px-4 pb-4 pt-1 space-y-4 text-xs">
+        modalBody.innerHTML = `
+            <div style="--risk: ${corRisco};">
+                <div class="mb-hero">
+                    <div class="mb-hero-top">
                         <div>
-                            <span class="text-[11px] font-semibold text-zinc-400 uppercase tracking-wider block mb-2">Precipitação</span>
-                            <div class="overflow-x-auto">
-                                <table class="w-full text-left text-zinc-300">
-                                    <thead class="border-b border-zinc-800 text-[10px] text-zinc-500 uppercase">
-                                        <tr>
-                                            <th class="py-1.5">Estação</th>
-                                            <th class="py-1.5 text-right">Dist.</th>
-                                            <th class="py-1.5 text-right">1h</th>
-                                            <th class="py-1.5 text-right">3h</th>
-                                            <th class="py-1.5 text-right">6h</th>
-                                            <th class="py-1.5 text-right">24h</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody class="divide-y divide-zinc-800/40">
-                                        ${this.renderLinhasTabelaTailwind(bairro.estacoes_proximas, [
-                                            { valor: e => this.formatarTexto(e.precipitacao_1h, 'mm', 1) },
-                                            { valor: e => this.formatarTexto(e.precipitacao_3h, 'mm', 1) },
-                                            { valor: e => this.formatarTexto(e.precipitacao_6h, 'mm', 1) },
-                                            { valor: e => this.formatarTexto(e.precipitacao_24h, 'mm', 1), destaque: true }
-                                        ])}
-                                    </tbody>
-                                </table>
-                            </div>
+                            <div class="mb-eyebrow">Nível de risco</div>
+                            <span class="risk-badge ${bairro.nivel_risco.toLowerCase()}">${bairro.nivel_risco}</span>
                         </div>
+                        <div class="mb-prob">
+                            <span class="mb-prob-value">${probabilidade}%</span>
+                            <span class="mb-prob-label">prob. de<br>alagamento</span>
+                        </div>
+                    </div>
+                    <div class="mb-bar"><span style="width: ${probabilidade}%;"></span></div>
+                </div>
+
+                <div class="mb-section">
+                    <h4 class="mb-section-title"><i class="fa-solid fa-cloud-rain"></i> Chuva</h4>
+                    <div class="mb-grid">
+                        ${this.metricaTile('fa-droplet', 'Última hora', meteo.chuva_1h, 'mm', 1, subChuva)}
+                        ${this.metricaTile('fa-cloud-rain', 'Últimas 24 h', meteo.chuva_24h, 'mm', 1, subChuva)}
+                    </div>
+                </div>
+
+                <div class="mb-section">
+                    <h4 class="mb-section-title"><i class="fa-solid fa-temperature-half"></i> Atmosfera</h4>
+                    <div class="mb-grid">
+                        ${this.metricaTile('fa-temperature-half', 'Temperatura', meteo.temperatura, '°C', 1)}
+                        ${this.metricaTile('fa-temperature-high', 'Sensação térmica', meteo.sensacao_termica, '°C', 1)}
+                        ${this.metricaTile('fa-droplet', 'Umidade', meteo.umidade, '%', 0)}
+                        ${this.tileVento(meteo)}
+                    </div>
+                </div>
+
+                <div class="mb-section">
+                    <h4 class="mb-section-title"><i class="fa-solid fa-database"></i> Fatores locais</h4>
+                    <div class="mb-grid">
+                        ${this.metricaTile('fa-water', 'Nível do mar (tábua)', bairro.nivel_mar, 'm', 2)}
+                        ${this.metricaTile('fa-triangle-exclamation', 'Vulnerabilidade', bairro.vulnerabilidade, 'x', 2, '', corVulnerabilidade)}
+                    </div>
+                </div>
+
+                <details class="mb-details">
+                    <summary>Estações usadas nos cálculos</summary>
+                    <div class="mb-details-body">
+                        ${this.renderTabelaChuva(bairro.estacoes_proximas)}
+                        ${this.renderTabelaAtmosfera(bairro.estacoes_atmosfericas)}
+                        <p class="mb-note">Valores do bairro: média das 3 estações mais próximas (até 30 km), com peso maior para as mais perto (IDW).</p>
                     </div>
                 </details>
-            </div>
-        </div>`;
 
-        modal.classList.remove('opacity-0', 'invisible');
-        modal.classList.add('opacity-100', 'visible');
+                <div class="mb-reco">
+                    <h4 class="mb-section-title" style="margin-bottom: 10px;"><i class="fa-solid fa-circle-info"></i> Recomendações</h4>
+                    <ul>${recomendacoesHtml}</ul>
+                </div>
+            </div>`;
 
-        document.getElementById('btn-close-modal').addEventListener('click', () => this.closeModal());
+        document.getElementById('bairro-modal').classList.add('visible');
     }
 
     createBairroPopupContent(bairro) {
@@ -573,6 +699,10 @@ L.tileLayer(
             ['Vento', vento]
         ].map(([rotulo, valor]) => `<div>${rotulo}: <strong>${valor}</strong></div>`).join('');
 
+        const estacoesChuva = bairro.estacoes_proximas && bairro.estacoes_proximas.length > 0
+            ? bairro.estacoes_proximas.map(e => `<span>- ${e.nome} (${this.formatarTexto(e.distancia_km, 'km', 1)})</span>`).join('<br>')
+            : 'Nenhuma a menos de 30 km';
+
         return `
         <div style="font-size: 1.1em; font-weight: bold; margin-bottom: 5px;">${bairro.nome}</div>
         <div>Risco: <span style="font-weight: bold; color: ${this.riskColors[bairro.nivel_risco]}">${bairro.nivel_risco}</span></div>
@@ -580,13 +710,16 @@ L.tileLayer(
         <div style="font-size: 0.85em;">
             ${linhasMeteo}
         </div>
+        <hr style="border: none; border-top: 1px solid var(--border-color); margin: 5px 0;">
+        <div style="font-size: 0.8em; color: var(--text-secondary);">
+            <strong>Estações pluviométricas (IDW):</strong><br>
+            ${estacoesChuva}
+        </div>
         `;
     }
 
     closeModal() {
-        const modal = document.getElementById('bairro-modal');
-        modal.classList.remove('opacity-100', 'visible');
-        modal.classList.add('opacity-0', 'invisible');
+        document.getElementById('bairro-modal').classList.remove('visible');
         this.unhighlightBairro();
     }
 

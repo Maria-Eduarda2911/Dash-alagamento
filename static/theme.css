@@ -1,0 +1,140 @@
+/* ==========================================================================
+   theme.css — carregar DEPOIS de style.css
+   1) Tema claro (ativado por <html data-theme="light">)
+   2) Ajustes que valem nos dois temas (popups do mapa, modal com rolagem)
+   ========================================================================== */
+
+/* Faz scrollbars e controles nativos seguirem o tema */
+:root { color-scheme: dark; }
+:root[data-theme="light"] { color-scheme: light; }
+
+/* --------------------------------------------------------------------------
+   1) TEMA CLARO — sobrescreve as variáveis do style.css
+   -------------------------------------------------------------------------- */
+:root[data-theme="light"] {
+  --dark-background: #eef0f4;
+  --dark-surface: #f4f5f8;
+  --dark-card: #ffffff;
+  --dark-card-hover: #eaedf2;
+  --dark-header: #ffffff;
+
+  --border-color: #dcdfe6;
+  --border-subtle: rgba(15, 23, 42, 0.10);
+
+  --text-primary: #18181b;
+  --text-secondary: #52525b;
+  --text-muted: #6b7280;
+  --highlight-color: #09090b;
+
+  /* tons um pouco mais escuros para manter contraste sobre fundo branco */
+  --accent-blue: #2563eb;
+  --accent-cyan: #0369a1;
+  --accent-red: #dc2626;
+  --accent-orange: #d97706;
+  --accent-green: #059669;
+
+  --shadow-card: 0 4px 16px -4px rgba(15, 23, 42, 0.14);
+}
+
+/* Cores que no style.css estão "fixas" para o tema escuro */
+:root[data-theme="light"] .map-legend {
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.25);
+}
+
+:root[data-theme="light"] .search-input-wrapper input:focus {
+  background: #ffffff;
+}
+
+:root[data-theme="light"] .toast {
+  background-color: #ffffff;
+  box-shadow: 0 10px 25px rgba(15, 23, 42, 0.18);
+}
+
+:root[data-theme="light"] .bairro-item:hover {
+  border-color: rgba(15, 23, 42, 0.18);
+}
+
+:root[data-theme="light"] .modal-overlay {
+  background: rgba(15, 23, 42, 0.45);
+}
+
+:root[data-theme="light"] .modal-content {
+  box-shadow: 0 25px 50px -12px rgba(15, 23, 42, 0.35);
+}
+
+:root[data-theme="light"] .modal-close:hover {
+  color: var(--text-primary);
+}
+
+:root[data-theme="light"] .station-table td {
+  border-bottom-color: rgba(15, 23, 42, 0.06);
+}
+
+/* Selos de risco: texto mais escuro para ler bem sobre fundo claro */
+:root[data-theme="light"] .risk-badge.alto     { color: #b91c1c; background: rgba(220, 38, 38, 0.10); }
+:root[data-theme="light"] .risk-badge.moderado { color: #b45309; background: rgba(217, 119, 6, 0.12); }
+:root[data-theme="light"] .risk-badge.baixo    { color: #047857; background: rgba(5, 150, 105, 0.12); }
+
+/* Números do painel: o degradê termina em branco em vez de quase preto */
+:root[data-theme="light"] .number-box.total {
+  background: linear-gradient(180deg, rgba(3, 105, 161, 0.10) 0%, #ffffff 100%);
+}
+:root[data-theme="light"] .number-box.alto {
+  background: linear-gradient(180deg, rgba(220, 38, 38, 0.10) 0%, #ffffff 100%);
+}
+:root[data-theme="light"] .number-box.moderado {
+  background: linear-gradient(180deg, rgba(217, 119, 6, 0.12) 0%, #ffffff 100%);
+}
+
+:root[data-theme="light"] .icon-button:hover {
+  border-color: rgba(3, 105, 161, 0.4);
+}
+
+/* --------------------------------------------------------------------------
+   2) AJUSTES NOS DOIS TEMAS
+   -------------------------------------------------------------------------- */
+
+/* Botões do topo da sidebar (tema + PDF) */
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Fundo do mapa enquanto os tiles carregam */
+.leaflet-container {
+  background: var(--dark-surface);
+}
+
+/* Popups do Leaflet seguem o tema (antes ficavam sempre brancos) */
+.leaflet-popup-content-wrapper,
+.leaflet-popup-tip {
+  background: var(--dark-card);
+  color: var(--text-primary);
+  border: 1px solid var(--border-color);
+}
+
+.leaflet-popup-close-button {
+  color: var(--text-muted) !important;
+}
+
+/* Modal do bairro: o conteúdo novo é mais alto, então precisa rolar dentro do modal */
+.modal-content {
+  max-height: 90vh;
+  overflow-y: auto;
+}
+
+/* Transição suave ao trocar de tema */
+body,
+.sidebar,
+.top-header,
+.map-section,
+.info-card,
+.chart-card,
+.bairro-item,
+.number-box,
+.update-card,
+.modal-content {
+  transition: background-color 0.25s ease, border-color 0.25s ease, color 0.25s ease;
+}
