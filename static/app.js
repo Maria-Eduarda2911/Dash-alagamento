@@ -1,6 +1,9 @@
 // Define a cor padrão da fonte para todos os gráficos (Chart.js)
 Chart.defaults.color = '#FFFFFF';
 
+// Unidade da velocidade do vento. A documentação da APAC não informa; 'm/s' é o padrão.
+const UNIDADE_VENTO = 'm/s';
+
 class FloodMonitoringApp {
     constructor() {
         this.bairrosData = [];
@@ -31,35 +34,90 @@ class FloodMonitoringApp {
         this.startAutoRefresh();
     }
 
+    // ---------- Helpers de formatação dos dados meteorológicos ----------
+
+    temValor(valor) {
+        return valor !== null && valor !== undefined && valor !== '' && !Number.isNaN(Number(valor));
+    }
+
+    formatarTexto(valor, unidade = '', casas = 1) {
+        if (!this.temValor(valor)) return '--';
+        return `${Number(valor).toFixed(casas)}${unidade ? ' ' + unidade : ''}`;
+    }
+
+    renderMetrica(valor, unidade = '', casas = 1) {
+        if (!this.temValor(valor)) {
+            return '<span class="text-zinc-500">-- (S/ Dados)</span>';
+        }
+        return `<span class="text-white font-bold">${this.formatarTexto(valor, unidade, casas)}</span>`;
+    }
+
+    grausParaCardeal(graus) {
+        const pontos = ['N', 'NE', 'L', 'SE', 'S', 'SO', 'O', 'NO'];
+        const indice = Math.round((((Number(graus) % 360) + 360) % 360) / 45) % 8;
+        return pontos[indice];
+    }
+
+    formatarDirecaoVento(graus) {
+        if (!this.temValor(graus)) return '--';
+        return `${Number(graus).toFixed(0)}° (${this.grausParaCardeal(graus)})`;
+    }
+
+    // ---------- Helpers de Design do Tailwind ----------
+
+    getThemeRisco(nivel) {
+        const temas = {
+            'ALTO': { bg: 'bg-red-500', text: 'text-red-950', border: 'border-red-800/40', cardBg: 'bg-red-950/20', bar: 'bg-red-500' },
+            'MODERADO': { bg: 'bg-amber-500', text: 'text-amber-950', border: 'border-amber-800/40', cardBg: 'bg-amber-950/20', bar: 'bg-amber-500' },
+            'BAIXO': { bg: 'bg-emerald-500', text: 'text-emerald-950', border: 'border-emerald-800/40', cardBg: 'bg-emerald-950/20', bar: 'bg-emerald-500' }
+        };
+        return temas[(nivel || '').toUpperCase()] || temas['BAIXO'];
+    }
+
+    renderLinhasTabelaTailwind(estacoes, colunas) {
+        const estacoesFiltradas = (estacoes || []).filter(e => e.distancia_km <= 8.5);
+        if (estacoesFiltradas.length === 0) {
+            return `<tr><td colspan="${colunas.length + 2}" class="py-4 text-center text-zinc-500">Nenhuma estação no raio de 8.5km.</td></tr>`;
+        }
+        return estacoesFiltradas.map(e => `
+            <tr>
+                <td class="py-2 text-zinc-200">${e.nome}</td>
+                <td class="text-right text-zinc-400">${this.formatarTexto(e.distancia_km, 'km', 1)}</td>
+                ${colunas.map(c => `<td class="text-right ${c.destaque ? 'text-cyan-400 font-medium' : 'text-zinc-300'}">${c.valor(e)}</td>`).join('')}
+            </tr>
+        `).join('');
+    }
+
+    // ---------- Mapa e eventos ----------
+
     initMap() {
         this.map = L.map('map', { zoomControl: false }).setView([-8.0476, -34.8770], 12);
         L.control.zoom({ position: 'topright' }).addTo(this.map);
-        
-        // Mapa base escuro
+
         L.tileLayer('https://tiles.stadiamaps.com/tiles/alidade_smooth_dark/{z}/{x}/{y}{r}.png', {
             maxZoom: 20,
-            attribution: '&copy; <a href="https://stadiamaps.com/">Stadia Maps</a>, &copy; <a href="https://openmaptiles.org/">OpenMapTiles</a> &copy; <a href="http://openstreetmap.org">OpenStreetMap</a> contributors'
+            attribution: '&copy; Stadia Maps, OpenMapTiles, OpenStreetMap contributors'
         }).addTo(this.map);
-        
+
         this.bairrosLayer = L.geoJSON(null).addTo(this.map);
-        this.radaresLayer = L.layerGroup().addTo(this.map); // Agora os radares ficam soltos e independentes!
+        this.radaresLayer = L.layerGroup().addTo(this.map); 
         this.pontosAlagamentoLayer = L.layerGroup().addTo(this.map);
+        this.highlightedLayer = null;
     }
 
     bindEvents() {
         document.getElementById('rpa-filter').addEventListener('change', () => this.applyFilters());
         document.getElementById('risk-filter').addEventListener('change', () => this.applyFilters());
         document.getElementById('refresh-btn').addEventListener('click', () => this.loadData(true));
-        
-        document.getElementById('modal-close').addEventListener('click', () => this.closeModal());
+
         document.getElementById('bairro-modal').addEventListener('click', (e) => {
             if (e.target.id === 'bairro-modal') this.closeModal();
         });
-        
+
         document.getElementById('config-btn').addEventListener('click', () => this.openConfigModal());
         document.getElementById('config-modal-close').addEventListener('click', () => this.closeConfigModal());
-        document.getElementById('config-modal').addEventListener('click', (e) => { 
-            if (e.target.id === 'config-modal') this.closeConfigModal(); 
+        document.getElementById('config-modal').addEventListener('click', (e) => {
+            if (e.target.id === 'config-modal') this.closeConfigModal();
         });
         document.getElementById('search-bairro').addEventListener('input', () => this.applyFilters());
     }
@@ -100,14 +158,6 @@ class FloodMonitoringApp {
         } catch (error) {
             console.error('Erro ao carregar dados:', error);
             alert('Não foi possível carregar os dados. Tente novamente mais tarde.');
-            const emptyData = {
-                bairros: [], radares: [], pontos_alagamento: [],
-                estatisticas: { total_bairros: 0, alto_risco: 0, moderado_risco: 0 },
-                previsao_gerada_em: new Date().toISOString()
-            };
-            this.bairrosData = []; this.radaresData = []; this.pontosAlagamentoData = [];
-            this.renderDashboard(emptyData);
-            this.applyFilters();
         } finally {
             refreshBtn.disabled = false;
             refreshBtn.innerHTML = '<i class="fa-solid fa-rotate"></i> Atualizar Dados';
@@ -133,13 +183,13 @@ class FloodMonitoringApp {
         document.getElementById('total-monitored').textContent = stats.total_bairros;
         document.getElementById('total-high-risk').textContent = stats.alto_risco;
         document.getElementById('total-medium-risk').textContent = stats.moderado_risco;
-        
+
         const dataHora = new Date(data.previsao_gerada_em);
         document.getElementById('last-update').textContent = dataHora.toLocaleTimeString('pt-BR');
 
         const alertBanner = document.getElementById('alert-banner');
         const alertBannerText = document.getElementById('alert-banner-text');
-        
+
         if (stats.alto_risco > 0) {
             const plural = stats.alto_risco === 1 ? 'bairro' : 'bairros';
             alertBannerText.textContent = `ALERTA: ${stats.alto_risco} ${plural} em ALTO RISCO!`;
@@ -179,16 +229,16 @@ class FloodMonitoringApp {
         this.bairrosLayer.clearLayers();
         this.radaresLayer.clearLayers();
         this.pontosAlagamentoLayer.clearLayers();
-        
+
         if (!this.geoData) return;
-        
+
         const filteredIds = new Set(filteredBairros.map(b => b.id));
 
         this.bairrosLayer.addData(this.geoData);
         this.bairrosLayer.eachLayer(layer => {
             const id = layer.feature.properties.bairro_cod;
             const bairro = this.bairrosData.find(b => b.id === id);
-            
+
             if (bairro) {
                 const riskColor = this.riskColors[bairro.nivel_risco] || 'rgba(128, 128, 128, 1)';
                 let style = {
@@ -208,7 +258,6 @@ class FloodMonitoringApp {
             }
         });
 
-        // Adiciona Radares da APAC no mapa
         this.radaresData.forEach(radar => {
             const radarIcon = L.divIcon({
                 className: 'custom-div-icon',
@@ -223,33 +272,41 @@ class FloodMonitoringApp {
 
     renderRiskDistributionChart(stats) {
         const ctx = document.getElementById('risk-chart').getContext('2d');
-        const data = {
-            labels: ['Alto Risco', 'Moderado', 'Baixo'],
-            datasets: [{
-                data: [stats.alto_risco, stats.moderado_risco, stats.baixo_risco],
-                backgroundColor: [this.riskColors.ALTO, this.riskColors.MODERADO, this.riskColors.BAIXO],
-                borderColor: 'var(--dark-card)',
-                borderWidth: 4
-            }]
-        };
-        if (this.riskChart) this.riskChart.destroy();
+        
+        // Destrói instância anterior para evitar sobreposição no canvas
+        if (this.riskChart) {
+            this.riskChart.destroy();
+        }
+
         this.riskChart = new Chart(ctx, {
             type: 'doughnut',
-            data: data,
+            data: {
+                labels: ['Alto Risco', 'Moderado', 'Baixo'],
+                datasets: [{
+                    data: [stats.alto_risco, stats.moderado_risco, stats.baixo_risco],
+                    backgroundColor: [this.riskColors.ALTO, this.riskColors.MODERADO, this.riskColors.BAIXO],
+                    borderWidth: 0
+                }]
+            },
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
                 plugins: {
-                    legend: { display: true, position: 'bottom', labels: { color: 'var(--text-secondary, #A0A0A0)' } },
-                    tooltip: {
-                        callbacks: {
-                            label: function(context) {
-                                const label = context.label || '';
-                                const value = context.raw || 0;
-                                const plural = value === 1 ? 'bairro' : 'bairros';
-                                return `${label}: ${value} ${plural}`;
-                            }
+                    legend: {
+                        position: 'bottom',
+                        labels: {
+                            color: '#ffffff', // 👈 Texto branco na legenda
+                            font: {
+                                size: 12,
+                                weight: '500'
+                            },
+                            padding: 12,
+                            usePointStyle: true
                         }
+                    },
+                    tooltip: {
+                        titleColor: '#ffffff',
+                        bodyColor: '#ffffff'
                     }
                 }
             }
@@ -265,11 +322,11 @@ class FloodMonitoringApp {
             acc[rpa].count++;
             return acc;
         }, {});
-        
+
         const sortedRpas = Object.keys(rpaData)
             .map(rpa => ({ name: rpa, avgProb: rpaData[rpa].totalProb / rpaData[rpa].count }))
             .sort((a, b) => b.avgProb - a.avgProb);
-        
+
         const data = {
             labels: sortedRpas.map(r => r.name),
             datasets: [{
@@ -280,7 +337,7 @@ class FloodMonitoringApp {
                 borderWidth: 1
             }]
         };
-        
+
         if (this.probabilityChart) this.probabilityChart.destroy();
         this.probabilityChart = new Chart(ctx, {
             type: 'bar',
@@ -348,76 +405,177 @@ class FloodMonitoringApp {
         }
     }
 
+    // Modal Tailwind
     showBairroDetails(bairro) {
-        document.getElementById('modal-title').innerText = bairro.nome;
-        const modalBody = document.getElementById('modal-body');
-        const recomendacoesHtml = bairro.recomendacoes.map(rec => `<li>${rec}</li>`).join('');
-        
-        let vulnerabilidadeStyle = '';
-        if (bairro.vulnerabilidade > 1.2) vulnerabilidadeStyle = 'color: var(--accent-red); font-weight: bold;';
-        else if (bairro.vulnerabilidade > 1.0) vulnerabilidadeStyle = 'color: var(--accent-orange); font-weight: bold;';
+        const modal = document.getElementById('bairro-modal');
+        const recomendacoesHtml = bairro.recomendacoes.map(rec => `<li class="ml-4 list-disc">${rec}</li>`).join('');
+        const meteo = bairro.meteo || {};
+        const tema = this.getThemeRisco(bairro.nivel_risco);
 
-        // Geração da lista de estações interpoladas que afetam este bairro
-        const estacoesHtml = bairro.estacoes_proximas && bairro.estacoes_proximas.length > 0
-            ? bairro.estacoes_proximas.map(e => `<span class="risk-badge baixo" style="background: var(--accent-blue); margin-right: 5px; margin-bottom: 5px; display: inline-block;">${e.nome}</span>`).join('')
-            : '<span>Nenhuma estação associada</span>';
+        const tempoDecorrido = "Atualizado agora"; 
 
-        // Modal sem métricas de chuva porque elas já aparecem no popup e mapa base,
-        // mas com placeholders para vento/húmidade dos radares (como solicitado).
-        modalBody.innerHTML = `
-            <div class="detail-group">
-                <h4><i class="fa-solid fa-chart-line"></i> Análise de Risco</h4>
-                <div class="detail-grid">
-                    <div class="detail-item"><strong>Nível de Risco:</strong><span class="risk-badge ${bairro.nivel_risco.toLowerCase()}">${bairro.nivel_risco}</span></div>
-                    <div class="detail-item"><strong>Prob. Alagamento:</strong><span>${bairro.probabilidade_alagamento}%</span></div>
-                </div>
-            </div>
+        modal.innerHTML = `
+        <div class="bg-zinc-900 border border-zinc-800 text-zinc-100 rounded-2xl w-full max-w-2xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
             
-            <div class="detail-group">
-                <h4><i class="fa-solid fa-database"></i> Fatores Locais</h4>
-                <div class="detail-grid">
-                    <div class="detail-item"><strong>Nível do Mar (Tábua):</strong><span>${bairro.nivel_mar.toFixed(2)}m</span></div>
-                    <div class="detail-item"><strong>Fator Vulnerab.:</strong><span style="${vulnerabilidadeStyle}">${bairro.vulnerabilidade.toFixed(2)}x</span></div>
+            <!-- Cabeçalho -->
+            <div class="flex items-center justify-between px-6 py-4 border-b border-zinc-800 bg-zinc-900/80">
+                <div>
+                    <h2 class="text-lg font-semibold text-white flex items-center gap-2">
+                        <span>🌧️</span> Análise de Risco - ${bairro.nome}
+                    </h2>
+                    <p class="text-xs text-zinc-400 mt-0.5">RPA ${bairro.rpa} • ${tempoDecorrido}</p>
                 </div>
+                <button id="btn-close-modal" class="text-zinc-400 hover:text-white p-1 rounded-lg hover:bg-zinc-800 transition">✕</button>
             </div>
-            
-            <div class="detail-group">
-                <h4><i class="fa-solid fa-tower-broadcast"></i> Radar e Atmosfera</h4>
-                <div class="detail-grid">
-                    <!-- Placeholders para métricas atmosféricas solicitadas -->
-                    <div class="detail-item"><strong>Vento (Velocidade):</strong><span style="color: var(--text-secondary);">-- km/h (S/ Dados)</span></div>
-                    <div class="detail-item"><strong>Húmidade Relativa:</strong><span style="color: var(--text-secondary);">-- % (S/ Dados)</span></div>
-                </div>
-                
-                <div class="detail-item" style="display: block; margin-top: 15px;">
-                    <div style="margin-bottom: 10px; font-size: 0.9em; color: var(--text-secondary);">
-                        As métricas pluviais foram interpoladas a partir destas estações vizinhas (IDW):
+
+            <!-- Conteúdo com Rolagem Suave -->
+            <div class="p-6 overflow-y-auto space-y-6">
+
+                <!-- 1. Hero Card: Risco & Probabilidade -->
+                <div class="${tema.cardBg} border ${tema.border} rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div>
+                        <span class="text-xs font-medium uppercase tracking-wider text-zinc-400">Classificação Atual</span>
+                        <div class="flex items-center gap-3 mt-1">
+                            <span class="px-2.5 py-1 rounded-full text-xs font-bold ${tema.bg} ${tema.text}">${(bairro.nivel_risco || '').toUpperCase()}</span>
+                            <span class="text-2xl font-bold text-white">${bairro.probabilidade_alagamento}% <span class="text-xs font-normal text-zinc-400">probabilidade</span></span>
+                        </div>
                     </div>
-                    <div>${estacoesHtml}</div>
+                    <div class="sm:w-48 w-full">
+                        <div class="w-full bg-zinc-800 h-2.5 rounded-full overflow-hidden">
+                            <div class="${tema.bar} h-full rounded-full transition-all" style="width: ${bairro.probabilidade_alagamento}%"></div>
+                        </div>
+                        <span class="text-[11px] text-zinc-400 block mt-1 text-right">Limiar calculado</span>
+                    </div>
                 </div>
+
+                <!-- 2. Recomendações Prioritárias -->
+                <div class="bg-blue-950/20 border border-blue-900/30 rounded-xl p-3.5 flex items-start gap-3">
+                    <span class="text-blue-400 text-base mt-0.5">ℹ️</span>
+                    <div class="text-xs text-zinc-300 space-y-1 leading-relaxed w-full">
+                        <span class="font-semibold text-blue-300 block">Recomendações da Defesa Civil</span>
+                        <ul class="space-y-1 mt-1">
+                            ${recomendacoesHtml}
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- 3. Indicadores Primários -->
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <div class="bg-zinc-800/40 border border-zinc-800 p-3 rounded-xl">
+                        <span class="text-[11px] text-zinc-400 uppercase tracking-wide">Nível do Mar</span>
+                        <p class="text-lg font-bold text-white mt-1">${(bairro.nivel_mar || 0).toFixed(2)} <span class="text-xs font-normal text-zinc-400">m</span></p>
+                        <span class="text-[10px] text-zinc-500">Tábua de maré</span>
+                    </div>
+                    <div class="bg-zinc-800/40 border border-zinc-800 p-3 rounded-xl">
+                        <span class="text-[11px] text-zinc-400 uppercase tracking-wide">Vulnerabilidade</span>
+                        <p class="text-lg font-bold text-white mt-1">${(bairro.vulnerabilidade || 0).toFixed(2)}<span class="text-xs font-normal text-zinc-400">x</span></p>
+                        <span class="text-[10px] text-zinc-500">Fator local</span>
+                    </div>
+                    <div class="bg-zinc-800/40 border border-zinc-800 p-3 rounded-xl">
+                        <span class="text-[11px] text-zinc-400 uppercase tracking-wide">Chuva (1h)</span>
+                        <p class="text-lg font-bold text-white mt-1">${(meteo.chuva_1h || 0).toFixed(1)} <span class="text-xs font-normal text-zinc-400">mm</span></p>
+                        <span class="text-[10px] text-zinc-500">Tempo real</span>
+                    </div>
+                    <div class="bg-zinc-800/40 border border-zinc-800 p-3 rounded-xl">
+                        <span class="text-[11px] text-zinc-400 uppercase tracking-wide">Chuva (24h)</span>
+                        <p class="text-lg font-bold text-cyan-400 mt-1">${(meteo.chuva_24h || 0).toFixed(1)} <span class="text-xs font-normal text-zinc-400">mm</span></p>
+                        <span class="text-[10px] text-zinc-500">Acumulado</span>
+                    </div>
+                </div>
+
+                <!-- 4. Condições Atmosféricas -->
+                <div class="bg-zinc-800/20 border border-zinc-800/60 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+                    <div>
+                        <span class="text-zinc-500">Temp:</span>
+                        <span class="text-zinc-200 font-semibold ml-1">${this.temValor(meteo.temperatura) ? meteo.temperatura.toFixed(1) + ' °C' : '--'}</span>
+                    </div>
+                    <div class="h-3 w-px bg-zinc-800 hidden sm:block"></div>
+                    <div>
+                        <span class="text-zinc-500">Umidade:</span>
+                        <span class="text-zinc-200 font-semibold ml-1">${this.temValor(meteo.umidade) ? meteo.umidade.toFixed(0) + '%' : '--'}</span>
+                    </div>
+                    <div class="h-3 w-px bg-zinc-800 hidden sm:block"></div>
+                    <div>
+                        <span class="text-zinc-500">Vento:</span>
+                        <span class="text-zinc-200 font-semibold ml-1">${this.temValor(meteo.vento_velocidade) ? meteo.vento_velocidade.toFixed(1) + ' ' + UNIDADE_VENTO : '--'}</span>
+                        <span class="text-zinc-500 ml-1">${this.temValor(meteo.vento_direcao) ? ' • ' + this.formatarDirecaoVento(meteo.vento_direcao) : ''}</span>
+                    </div>
+                </div>
+
+                <!-- 5. Dados de Interpolação -->
+                <details class="group bg-zinc-800/20 border border-zinc-800/60 rounded-xl overflow-hidden transition">
+                    <summary class="flex items-center justify-between p-4 cursor-pointer text-xs font-medium text-zinc-300 hover:text-white select-none">
+                        <span class="flex items-center gap-2">
+                            <span>📡</span> Detalhes das Estações (IDW)
+                        </span>
+                        <span class="text-zinc-500 group-open:rotate-180 transition-transform">▼</span>
+                    </summary>
+                    
+                    <div class="px-4 pb-4 pt-1 space-y-4 text-xs">
+                        <div>
+                            <span class="text-[11px] font-semibold text-zinc-400 uppercase tracking-wider block mb-2">Precipitação</span>
+                            <div class="overflow-x-auto">
+                                <table class="w-full text-left text-zinc-300">
+                                    <thead class="border-b border-zinc-800 text-[10px] text-zinc-500 uppercase">
+                                        <tr>
+                                            <th class="py-1.5">Estação</th>
+                                            <th class="py-1.5 text-right">Dist.</th>
+                                            <th class="py-1.5 text-right">1h</th>
+                                            <th class="py-1.5 text-right">3h</th>
+                                            <th class="py-1.5 text-right">6h</th>
+                                            <th class="py-1.5 text-right">24h</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y divide-zinc-800/40">
+                                        ${this.renderLinhasTabelaTailwind(bairro.estacoes_proximas, [
+                                            { valor: e => this.formatarTexto(e.precipitacao_1h, 'mm', 1) },
+                                            { valor: e => this.formatarTexto(e.precipitacao_3h, 'mm', 1) },
+                                            { valor: e => this.formatarTexto(e.precipitacao_6h, 'mm', 1) },
+                                            { valor: e => this.formatarTexto(e.precipitacao_24h, 'mm', 1), destaque: true }
+                                        ])}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </details>
             </div>
-            
-            <div class="recommendations"><h4><i class="fa-solid fa-circle-info"></i> Recomendações</h4><ul>${recomendacoesHtml}</ul></div>`;
-        
-        document.getElementById('bairro-modal').classList.add('visible');
+        </div>`;
+
+        modal.classList.remove('opacity-0', 'invisible');
+        modal.classList.add('opacity-100', 'visible');
+
+        document.getElementById('btn-close-modal').addEventListener('click', () => this.closeModal());
     }
 
     createBairroPopupContent(bairro) {
+        const meteo = bairro.meteo || {};
+
+        const vento = this.temValor(meteo.vento_velocidade)
+            ? `${this.formatarTexto(meteo.vento_velocidade, UNIDADE_VENTO, 1)}${this.temValor(meteo.vento_direcao) ? ' ' + this.formatarDirecaoVento(meteo.vento_direcao) : ''}`
+            : '--';
+
+        const linhasMeteo = [
+            ['Chuva 1h / 24h', `${this.formatarTexto(meteo.chuva_1h, 'mm', 1)} / ${this.formatarTexto(meteo.chuva_24h, 'mm', 1)}`],
+            ['Temperatura', this.formatarTexto(meteo.temperatura, '°C', 1)],
+            ['Umidade', this.formatarTexto(meteo.umidade, '%', 0)],
+            ['Vento', vento]
+        ].map(([rotulo, valor]) => `<div>${rotulo}: <strong>${valor}</strong></div>`).join('');
+
         return `
         <div style="font-size: 1.1em; font-weight: bold; margin-bottom: 5px;">${bairro.nome}</div>
         <div>Risco: <span style="font-weight: bold; color: ${this.riskColors[bairro.nivel_risco]}">${bairro.nivel_risco}</span></div>
         <hr style="border: none; border-top: 1px solid var(--border-color); margin: 5px 0;">
-        <div style="font-size: 0.8em; color: var(--text-secondary);">
-            <strong>Estações de Referência (IDW):</strong><br>
-            ${bairro.estacoes_proximas && bairro.estacoes_proximas.length > 0 
-                ? bairro.estacoes_proximas.map(e => `<span>- ${e.nome}</span>`).join('<br>') 
-                : 'Nenhuma'}
+        <div style="font-size: 0.85em;">
+            ${linhasMeteo}
         </div>
         `;
     }
-    
+
     closeModal() {
-        document.getElementById('bairro-modal').classList.remove('visible');
+        const modal = document.getElementById('bairro-modal');
+        modal.classList.remove('opacity-100', 'visible');
+        modal.classList.add('opacity-0', 'invisible');
         this.unhighlightBairro();
     }
 
@@ -425,8 +583,8 @@ class FloodMonitoringApp {
         alert("O painel de configurações estará disponível na próxima versão!");
     }
 
-    closeConfigModal() { 
-        document.getElementById('config-modal').classList.remove('visible'); 
+    closeConfigModal() {
+        document.getElementById('config-modal').classList.remove('visible');
     }
 
     startAutoRefresh() {
@@ -463,11 +621,11 @@ class FloodMonitoringApp {
         const rpaFilter = document.getElementById('rpa-filter').value;
         const riskFilter = document.getElementById('risk-filter').value;
         const searchTerm = document.getElementById('search-bairro').value.toLowerCase();
-        
+
         return (rpaFilter === 'all' || String(bairro.rpa) === rpaFilter) &&
                (riskFilter === 'all' || bairro.nivel_risco === riskFilter) &&
                (searchTerm === '' || bairro.nome.toLowerCase().includes(searchTerm));
-    }        
+    }
 }
 
 // Inicializa o Dashboard quando o ficheiro HTML carregar

@@ -3,98 +3,158 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Dashboard de Monitoramento de Alagamentos - Recife</title>
+    <title>S.M.A.R. • Dashboard de Monitoramento de Alagamentos - Recife</title>
+    
+    <!-- Tailwind CSS & Fontes -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
 
+    <!-- Leaflet & MarkerCluster -->
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.4.1/dist/MarkerCluster.css" />
     <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.4.1/dist/MarkerCluster.Default.css" />
     <script src="https://unpkg.com/leaflet.markercluster@1.4.1/dist/leaflet.markercluster.js"></script>
 
-    <!-- Adiciona o favicon de gota d'água -->
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>💧</text></svg>">
+    <!-- Chart.js -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-    <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
 
-    <!-- Link para o novo ficheiro CSS -->
+    <!-- Favicon -->
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>💧</text></svg>">
+
+    <!-- CSS Customizado -->
     <link rel="stylesheet" href="/static/style.css" />
 </head>
 <body>
     <div class="dashboard-container">
+        
+        <!-- SIDEBAR DE CONTROLE E FILTROS -->
         <aside class="sidebar">
             <div class="sidebar-header">
-                <h2><i class="fa-solid fa-water"></i> Monitoramento</h2>
-                <button id="config-btn" class="icon-button" title="Configurações e Exportação"><i class="fa-solid fa-file-pdf"></i></button>
-            </div>
-            <div class="filter-controls">
-                <div class="filter-group">
-                    <label for="rpa-filter">Filtrar por RPA:</label>
-                    <select id="rpa-filter">
-                        <option value="all">Todas as RPAs</option>
-                        <option value="1">RPA 1</option>
-                        <option value="2">RPA 2</option>
-                        <option value="3">RPA 3</option>
-                        <option value="4">RPA 4</option>
-                        <option value="5">RPA 5</option>
-                        <option value="6">RPA 6</option>
-                    </select>
+                <div class="brand-title">
+                    <span class="brand-icon"><i class="fa-solid fa-water"></i></span>
+                    <div>
+                        <h2>S.M.A.R.</h2>
+                        <span class="brand-subtitle">Recife • Monitoramento</span>
+                    </div>
                 </div>
-                <div class="filter-group">
-                    <label for="risk-filter">Filtrar por Risco:</label>
-                    <select id="risk-filter">
-                        <option value="all">Todos os Níveis</option>
-                        <option value="ALTO">Alto</option>
-                        <option value="MODERADO">Moderado</option>
-                        <option value="BAIXO">Baixo</option>
-                    </select>
-                </div>
-                <button id="refresh-btn" class="refresh-button"><i class="fa-solid fa-rotate"></i> Atualizar Dados</button>
-            </div>
-            
-            <div class="filter-group">
-                <label for="search-bairro">Buscar Bairro:</label>
-                <input type="text" id="search-bairro" placeholder="Digite o nome do bairro..." 
-                       style="width: 100%; padding: 10px; background: var(--dark-surface); border: 1px solid var(--border-color); border-radius: 5px; color: var(--text-primary); font-size: 1em;">
+                <button id="config-btn" class="icon-button" title="Configurações e Exportação PDF">
+                    <i class="fa-solid fa-file-pdf"></i>
+                </button>
             </div>
 
+            <!-- Filtros Rápidos -->
+            <div class="filter-controls">
+                <div class="filter-group">
+                    <label for="rpa-filter"><i class="fa-solid fa-layer-group"></i> Filtrar por RPA:</label>
+                    <div class="select-wrapper">
+                        <select id="rpa-filter">
+                            <option value="all">Todas as RPAs</option>
+                            <option value="1">RPA 1 (Centro)</option>
+                            <option value="2">RPA 2 (Zona Norte)</option>
+                            <option value="3">RPA 3 (Noroeste)</option>
+                            <option value="4">RPA 4 (Oeste)</option>
+                            <option value="5">RPA 5 (Sudoeste)</option>
+                            <option value="6">RPA 6 (Sul)</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="filter-group">
+                    <label for="risk-filter"><i class="fa-solid fa-gauge-high"></i> Filtrar por Risco:</label>
+                    <div class="select-wrapper">
+                        <select id="risk-filter">
+                            <option value="all">Todos os Níveis</option>
+                            <option value="ALTO">Alto Risco</option>
+                            <option value="MODERADO">Moderado</option>
+                            <option value="BAIXO">Baixo Risco</option>
+                        </select>
+                    </div>
+                </div>
+
+                <button id="refresh-btn" class="refresh-button">
+                    <i class="fa-solid fa-rotate"></i> Atualizar Dados
+                </button>
+            </div>
+
+            <!-- Campo de Busca -->
+            <div class="filter-group search-group">
+                <label for="search-bairro"><i class="fa-solid fa-magnifying-glass"></i> Buscar Bairro:</label>
+                <div class="search-input-wrapper">
+                    <input type="text" id="search-bairro" placeholder="Digite o nome do bairro..." autocomplete="off">
+                    <i class="fa-solid fa-search search-icon"></i>
+                </div>
+            </div>
+
+            <!-- Lista de Bairros -->
             <div class="bairros-list-container" id="bairros-list-container">
-                <h3><i class="fa-solid fa-map-location-dot"></i> Áreas de Risco</h3>
+                <div class="bairros-list-header">
+                    <h3><i class="fa-solid fa-map-location-dot"></i> Áreas de Risco</h3>
+                    <span class="live-dot" title="Sincronizado"></span>
+                </div>
                 <div id="bairros-list"></div>
             </div>
         </aside>
 
+        <!-- CONTEÚDO PRINCIPAL -->
         <main class="main-content">
+            <!-- Banner de Alerta Crítico Global -->
             <div id="alert-banner" class="alert-banner" style="display: none;">
                 <i class="fa-solid fa-triangle-exclamation"></i>
                 <span id="alert-banner-text"></span>
             </div>
-            <header>
-                <div class="logo-container">
-                    <span style="font-size: 0.8em; color: var(--text-secondary);">Desenvolvido por: Maria Eduarda S. Silva</span>
+
+            <!-- Header Superior -->
+            <header class="top-header">
+                <div class="header-left">
+                    <span class="badge-live"><span class="pulse-indicator"></span> SISTEMA AO VIVO</span>
+                    <h1 class="header-app-title">Painel de Alagamentos e Dinâmica Hidrológica</h1>
+                    <span class="header-author">Desenvolvido por: <strong>Maria Eduarda S. Silva</strong> (IFPE)</span>
                 </div>
-                <div class="header-info">
-                    <span>Última Atualização: <strong id="last-update">--:--:--</strong></span>
+                <div class="header-right">
+                    <div class="update-card">
+                        <i class="fa-regular fa-clock"></i>
+                        <span>Última Atualização: <strong id="last-update">--:--:--</strong></span>
+                    </div>
                 </div>
             </header>
 
+            <!-- Grid: Mapa + Painel da Direita -->
             <div class="main-grid">
                 <section class="map-section">
                     <div id="map"></div>
+                    
+                    <!-- Legenda com Glassmorphism -->
                     <div class="map-legend">
-                        <h4>Legenda de Risco</h4>
-                        <div class="legend-item"><div class="legend-color" style="background-color: var(--accent-red);"></div><span>Alto</span></div>
-                        <div class="legend-item"><div class="legend-color" style="background-color: var(--accent-orange);"></div><span>Moderado</span></div>
-                        <div class="legend-item"><div class="legend-color" style="background-color: var(--accent-green);"></div><span>Baixo</span></div>
-                        <div class="legend-item"><div class="legend-color" style="background-color: #E53E3E; border-radius: 50%;"><i class="fa-solid fa-water" style="color: white; font-size: 12px; display: block; text-align: center; line-height: 20px;"></i></div><span>Alagamento Grave</span></div>
-                        <div class="legend-item"><div class="legend-color" style="background-color: #DD6B20; border-radius: 50%;"><i class="fa-solid fa-water" style="color: white; font-size: 12px; display: block; text-align: center; line-height: 20px;"></i></div><span>Alagamento Moderado</span></div>
-                        <div class="legend-item"><div class="legend-color" style="background-color: var(--accent-blue); border-radius: 50%; border: 2px solid white;"></div><span>Estação</span></div>
+                        <h4><i class="fa-solid fa-circle-info"></i> Legenda de Risco</h4>
+                        <div class="legend-grid">
+                            <div class="legend-item"><div class="legend-color color-alto"></div><span>Alto Risco</span></div>
+                            <div class="legend-item"><div class="legend-color color-moderado"></div><span>Moderado</span></div>
+                            <div class="legend-item"><div class="legend-color color-baixo"></div><span>Baixo Risco</span></div>
+                            <div class="legend-item">
+                                <div class="legend-circle bg-red-600"><i class="fa-solid fa-water"></i></div>
+                                <span>Alagamento Grave</span>
+                            </div>
+                            <div class="legend-item">
+                                <div class="legend-circle bg-amber-600"><i class="fa-solid fa-water"></i></div>
+                                <span>Alagamento Moderado</span>
+                            </div>
+                            <div class="legend-item">
+                                <div class="legend-circle bg-blue-500 border-station"></div>
+                                <span>Estação CEMADEN/APAC</span>
+                            </div>
+                        </div>
                     </div>
                 </section>
 
                 <aside class="right-panel">
-                    <div class="info-card" style="flex-shrink: 0;">
-                        <h3>Bairros Monitorados</h3>
+                    <div class="info-card">
+                        <div class="card-head">
+                            <h3><i class="fa-solid fa-chart-simple"></i> Bairros Monitorados</h3>
+                        </div>
                         <div class="info-numbers">
                             <div class="number-box total">
                                 <div class="value" id="total-monitored">0</div>
@@ -111,16 +171,20 @@
                         </div>
                     </div>
 
-                    <div class="chart-card" style="flex-grow: 1;">
-                        <h3>Distribuição de Risco</h3>
+                    <div class="chart-card">
+                        <div class="card-head">
+                            <h3><i class="fa-solid fa-chart-pie"></i> Distribuição de Risco</h3>
+                        </div>
                         <div class="chart-container">
                             <canvas id="risk-chart"></canvas>
                         </div>
                     </div>
 
-                    <div class="chart-card" style="flex-grow: 1;">
-                        <h3>Probabilidade Média por RPA</h3>
-                         <div class="chart-container">
+                    <div class="chart-card">
+                        <div class="card-head">
+                            <h3><i class="fa-solid fa-chart-column"></i> Probabilidade por RPA</h3>
+                        </div>
+                        <div class="chart-container">
                             <canvas id="probability-chart"></canvas>
                         </div>
                     </div>
@@ -129,20 +193,14 @@
         </main>
     </div>
     
-    <div id="bairro-modal" class="modal-overlay">
-        <div class="modal-content">
-            <div class="modal-header">
-                <h2 id="modal-title" class="modal-title"></h2>
-                <button id="modal-close" class="modal-close">&times;</button>
-            </div>
-            <div id="modal-body" class="modal-body"></div>
-        </div>
-    </div>
+    <!-- Modal do Bairro -->
+    <div id="bairro-modal" class="fixed inset-0 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 z-[2000] opacity-0 invisible transition-all duration-300"></div>
 
+    <!-- Modal de Configurações -->
     <div id="config-modal" class="modal-overlay">
-        <div class="modal-content" style="max-width: 800px;">
+        <div class="modal-content" style="max-width: 780px;">
             <div class="modal-header">
-                <h2 class="modal-title">Configurações e Exportação</h2>
+                <h2 class="modal-title"><i class="fa-solid fa-sliders"></i> Configurações e Exportação</h2>
                 <button id="config-modal-close" class="modal-close">&times;</button>
             </div>
             <form id="config-form" class="modal-body"></form>
@@ -151,7 +209,6 @@
 
     <div id="toast-container"></div>
 
-    <!-- Link para o novo ficheiro de JavaScript -->
     <script src="/static/app.js"></script>
 </body>
 </html>
