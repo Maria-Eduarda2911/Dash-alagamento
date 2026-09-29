@@ -15,10 +15,10 @@ from fastapi_cache import FastAPICache
 from fastapi_cache.backends.redis import RedisBackend
 from fastapi_cache.decorator import cache
 
-# Importações da nova estrutura
-from .settings import settings
-from .core import BAIRROS_BASE
-from .services import (
+# Importações limpas e absolutas
+from app.settings import settings
+from app.core import BAIRROS_BASE
+from app.services import (
     fetch_all_dados_chuva_apac,
     fetch_dados_atmosfericos_apac,
     fetch_dados_nivel_mar,
@@ -29,22 +29,19 @@ from .services import (
     DadosRadar,
     PontoAlagamento,
 )
-from .logic import calcular_risco_bairro, RiskConfig, current_risk_config
-from .geo_utils import get_bairros_geojson, load_bairros_data
-from .utils import haversine_distance
+from app.logic import calcular_risco_bairro, RiskConfig, current_risk_config
+from app.geo_utils import get_bairros_geojson, load_bairros_data
+from app.utils import haversine_distance
 
-# Configurar logging (Compatível com o Vercel - apenas StreamHandler para evitar erro de Read-only)
+# Configuração de logging 100% segura para o Vercel (apenas StreamHandler na consola)
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s - %(levelname)s - %(name)s - %(message)s",
-    handlers=[
-        logging.StreamHandler(sys.stdout)
-    ]
+    stream=sys.stdout
 )
 logger = logging.getLogger(__name__)
 
 # Quantas estações entram na interpolação de cada bairro e a que distância máxima (km).
-# Estações além do raio são ignoradas: melhor "sem dados" do que dado de uma estação a 60 km.
 N_ESTACOES = 3
 RAIO_MAX_KM = 30.0
 
@@ -108,10 +105,6 @@ def selecionar_proximas(estacoes: list, lat: float, lon: float) -> list:
 
 
 def safe_cache(expire: int, namespace: str):
-    """
-    Decorador de cache que só é aplicado se o backend do cache estiver inicializado.
-    A verificação é feita em tempo de execução da requisição.
-    """
     def decorator(func):
         @functools.wraps(func)
         async def wrapper(*args, **kwargs):
@@ -127,7 +120,6 @@ def safe_cache(expire: int, namespace: str):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Lógica de inicialização (startup)
     try:
         logger.info("🚀 Tentando conectar ao Redis...")
         redis_client = redis.from_url(settings.REDIS_URL, encoding="utf-8", decode_responses=True)
@@ -137,7 +129,6 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.warning(f"⚠️ Não foi possível conectar ao Redis: {e}. O cache estará desativado.")
     yield
-    # Lógica de finalização (shutdown)
     if FastAPICache._backend:
         logger.info("🔌 Fechando conexão com o Redis...")
         await FastAPICache.clear()
@@ -154,11 +145,9 @@ async def root():
 
 
 @app.get("/api/dados")
-@safe_cache(expire=300, namespace="dados_bairros")  # Cache de 5 minutos com namespace
+@safe_cache(expire=300, namespace="dados_bairros")
 async def get_dados_dinamicos():
-    """API que retorna dados dinâmicos dos bairros, consumindo serviços externos."""
     try:
-        # 1. Buscar dados externos em paralelo para otimizar o tempo
         logger.info("CACHE MISS: Buscando dados externos em tempo real das APIs oficiais...")
 
         tasks = [
@@ -171,50 +160,20 @@ async def get_dados_dinamicos():
 
         results = await asyncio.gather(*tasks, return_exceptions=True)
 
-        # Processar resultados e tratar possíveis erros
         dados_mar_result, pontos_alagamento_result, todos_dados_chuva, radares_result, todos_dados_atmos = results
 
-        # Verificar se houve erro ao buscar dados do nível do mar
         if isinstance(dados_mar_result, Exception):
             logger.error(f"Falha ao buscar dados do nível do mar: {dados_mar_result}")
             raise HTTPException(status_code=503, detail="Serviço de dados do nível do mar indisponível.")
 
-        if isinstance(dados_mar_result, DadosNivelMar):
-            dados_mar = dados_mar_result
-        else:
-            dados_mar = DadosNivelMar()
+        dados_mar = dados_mar_result if isinstance(dados_mar_result, DadosNivelMar) else DadosNivelMar()
 
-        # Processar dados de pontos de alagamento
-        if isinstance(pontos_alagamento_result, Exception):
-            logger.warning(f"Falha ao buscar pontos de alagamento: {pontos_alagamento_result}")
-            pontos_alagamento = []
-        elif isinstance(pontos_alagamento_result, list):
-            pontos_alagamento = [ponto.model_dump() for ponto in pontos_alagamento_result]
-        else:
-            pontos_alagamento = []
+        pontos_alagamento = [ponto.model_dump() for ponto in pontos_alagamento_result] if isinstance(pontos_alagamento_result, list) else []
+        radares = [radar.model_dump() for radar in radares_result] if isinstance(radares_result, list) else []
 
-        # Processar dados dos radares
-        if isinstance(radares_result, Exception):
-            logger.warning(f"Falha ao buscar dados dos radares: {radares_result}")
-            radares = []
-        elif isinstance(radares_result, list):
-            radares = [radar.model_dump() for radar in radares_result]
-        else:
-            radares = []
+        estacoes_chuva = preparar_estacoes(todos_dados_chuva if not isinstance(todos_dados_chuva, Exception) else {})
+        estacoes_atmos = preparar_estacoes(todos_dados_atmos if not isinstance(todos_dados_atmos, Exception) else {})
 
-        # Falhas nas fontes de chuva/atmosfera não derrubam a API: viram listas vazias
-        if isinstance(todos_dados_chuva, Exception):
-            logger.warning(f"Falha ao buscar dados de chuva: {todos_dados_chuva}")
-        if isinstance(todos_dados_atmos, Exception):
-            logger.warning(f"Falha ao buscar dados atmosféricos: {todos_dados_atmos}")
-
-        estacoes_chuva = preparar_estacoes(todos_dados_chuva)
-        estacoes_atmos = preparar_estacoes(todos_dados_atmos)
-
-        if not estacoes_chuva:
-            logger.warning("Nenhum dado de chuva utilizável da APAC. Assumindo precipitação zero.")
-
-        # Interpolar chuva e atmosfera para cada bairro (cada uma com suas próprias estações)
         dados_por_bairro = {}
         bairros_sem_chuva = 0
 
@@ -234,9 +193,7 @@ async def get_dados_dinamicos():
             dados_chuva = DadosChuva(
                 precipitacao_1h=chuva_1h or 0.0,
                 precipitacao_24h=chuva_24h or 0.0,
-                estacao_fonte=(
-                    f"Interpolado ({len(chuva_proximas)} estações)" if chuva_proximas else "Sem estações no raio"
-                ),
+                estacao_fonte=f"Interpolado ({len(chuva_proximas)} estações)" if chuva_proximas else "Sem estações no raio",
             )
 
             meteo = {
@@ -246,23 +203,8 @@ async def get_dados_dinamicos():
                 "vento_direcao": interpolar_direcao_vento(atmos_proximas),
             }
 
-            # Valores reais de cada estação usada, para mostrar no modal
-            fontes_chuva = [
-                {
-                    "nome": est["nome"],
-                    "distancia_km": round(est["dist"], 2),
-                    **{c: getattr(est["dados"], c, None) for c in CAMPOS_CHUVA},
-                }
-                for est in chuva_proximas
-            ]
-            fontes_atmos = [
-                {
-                    "nome": est["nome"],
-                    "distancia_km": round(est["dist"], 2),
-                    **{c: getattr(est["dados"], c, None) for c in CAMPOS_ATMOS + ["vento_direcao"]},
-                }
-                for est in atmos_proximas
-            ]
+            fontes_chuva = [{"nome": est["nome"], "distancia_km": round(est["dist"], 2), **{c: getattr(est["dados"], c, None) for c in CAMPOS_CHUVA}} for est in chuva_proximas]
+            fontes_atmos = [{"nome": est["nome"], "distancia_km": round(est["dist"], 2), **{c: getattr(est["dados"], c, None) for c in CAMPOS_ATMOS + ["vento_direcao"]}} for est in atmos_proximas]
 
             dados_por_bairro[bairro["id"]] = {
                 "dados": dados_chuva,
@@ -271,18 +213,10 @@ async def get_dados_dinamicos():
                 "meteo": meteo,
             }
 
-        if bairros_sem_chuva:
-            logger.warning(
-                f"⚠️ {bairros_sem_chuva} bairros sem nenhuma estação pluviométrica em {RAIO_MAX_KM:.0f} km "
-                f"(chuva assumida como zero para eles)."
-            )
-
-        # 2. Processar e calcular o risco para cada bairro
         bairros_processados = []
         padrao = {"dados": DadosChuva(), "fontes": [], "fontes_atmos": [], "meteo": {}}
         for bairro_base in BAIRROS_BASE:
             info = dados_por_bairro.get(bairro_base["id"], padrao)
-
             bairro_com_risco = calcular_risco_bairro(bairro_base, info["dados"], dados_mar)
             bairro_com_risco["rpa"] = bairro_base.get("rpa")
             bairro_com_risco["estacoes_proximas"] = info["fontes"]
@@ -290,20 +224,16 @@ async def get_dados_dinamicos():
             bairro_com_risco["meteo"] = info["meteo"]
             bairros_processados.append(bairro_com_risco)
 
-        # 3. Montar a resposta final
         alto = len([b for b in bairros_processados if b["nivel_risco"] == "ALTO"])
         moderado = len([b for b in bairros_processados if b["nivel_risco"] == "MODERADO"])
         baixo = len([b for b in bairros_processados if b["nivel_risco"] == "BAIXO"])
 
         if alto > 0:
-            alerta_geral = "ALERTA LARANJA - RISCO ALTO"
-            cor_alerta = "#FF4444"
+            alerta_geral, cor_alerta = "ALERTA LARANJA - RISCO ALTO", "#FF4444"
         elif moderado > 0:
-            alerta_geral = "ALERTA AMARELO - RISCO MODERADO"
-            cor_alerta = "#FFA500"
+            alerta_geral, cor_alerta = "ALERTA AMARELO - RISCO MODERADO", "#FFA500"
         else:
-            alerta_geral = "SITUAÇÃO NORMAL - BAIXO RISCO"
-            cor_alerta = "#4CAF50"
+            alerta_geral, cor_alerta = "SITUAÇÃO NORMAL - BAIXO RISCO", "#4CAF50"
 
         response = {
             "alerta_geral": alerta_geral,
@@ -325,11 +255,9 @@ async def get_dados_dinamicos():
                 "ultima_atualizacao": datetime.now().strftime("%d/%m/%Y %H:%M:%S")
             }
         }
-        logger.info(f"✅ Dados dinâmicos enviados. Risco: {alto} Alto, {moderado} Moderado, {baixo} Baixo.")
         return JSONResponse(content=response)
 
     except HTTPException:
-        # Preserva o status original (ex.: 503) em vez de convertê-lo em 500
         raise
     except Exception as e:
         logger.error(f"❌ Erro inesperado na API /api/dados: {e}", exc_info=True)
@@ -338,12 +266,8 @@ async def get_dados_dinamicos():
 
 @app.get("/api/geo/bairros")
 async def get_bairros_geojson_endpoint():
-    """
-    Retorna os dados geográficos dos bairros no formato GeoJSON.
-    """
     try:
-        geojson_data = get_bairros_geojson()
-        return JSONResponse(content=geojson_data)
+        return JSONResponse(content=get_bairros_geojson())
     except Exception as e:
         logger.error(f"❌ Erro ao carregar dados geográficos: {e}")
         raise HTTPException(status_code=500, detail=f"Erro ao carregar dados geográficos: {e}")
@@ -352,13 +276,9 @@ async def get_bairros_geojson_endpoint():
 @app.get("/api/radares")
 @safe_cache(expire=300, namespace="dados_radares")
 async def get_dados_radares():
-    """
-    Retorna os dados dos radares da APAC.
-    """
     try:
         radares = await fetch_dados_radares_apac()
-        radares_data = [radar.model_dump() for radar in radares]
-        return JSONResponse(content=radares_data)
+        return JSONResponse(content=[r.model_dump() for r in radares])
     except Exception as e:
         logger.error(f"❌ Erro ao carregar dados dos radares: {e}")
         raise HTTPException(status_code=500, detail=f"Erro ao carregar dados dos radares: {e}")
@@ -366,42 +286,23 @@ async def get_dados_radares():
 
 @app.get("/health")
 async def health_check():
-    """Health check simples"""
     return {"status": "online", "timestamp": datetime.now().isoformat()}
 
 
 @app.post("/api/clear-cache")
 async def clear_dados_cache():
-    """
-    Invalida manualmente o cache do endpoint /api/dados.
-    Permite forçar a busca de novos dados das APIs externas.
-    """
-    logger.info("🚨 Recebida solicitação para invalidar o cache 'dados_bairros'.")
     await FastAPICache.clear(namespace="dados_bairros")
-    logger.info("✅ Cache 'dados_bairros' invalidado com sucesso.")
     return {"status": "success", "message": "Cache para /api/dados foi invalidado."}
 
 
 @app.get("/api/config/risk", response_model=RiskConfig, tags=["Configuração"])
 async def get_risk_config():
-    """
-    Retorna a configuração de cálculo de risco atualmente em uso.
-    """
     return current_risk_config
 
 
 @app.put("/api/config/risk", response_model=RiskConfig, tags=["Configuração"])
 async def update_risk_config(new_config: RiskConfig):
-    """
-    Atualiza a configuração de cálculo de risco em tempo real.
-    Os novos parâmetros serão usados na próxima vez que os dados forem processados.
-    """
-    logger.info("🚨 Recebida solicitação para atualizar a configuração de risco.")
-
     for field, value in new_config.model_dump().items():
         setattr(current_risk_config, field, value)
-
     await FastAPICache.clear(namespace="dados_bairros")
-
-    logger.info("✅ Configuração de risco atualizada e cache invalidado.")
     return current_risk_config
