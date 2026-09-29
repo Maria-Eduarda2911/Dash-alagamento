@@ -1,260 +1,214 @@
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="pt-br">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>S.M.A.R. - Sistema de Monitoramento de Alagamentos para o Recife</title>
+    <title>S.M.A.R. • Dashboard de Monitoramento de Alagamentos - Recife</title>
     
-    <!-- Leaflet CSS -->
-    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
-    
-    <!-- Tailwind CSS para o design do dashboard -->
+    <!-- Tailwind CSS & Fontes -->
     <script src="https://cdn.tailwindcss.com"></script>
-    
-    <!-- Chart.js para gráficos de estatísticas -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+
+    <!-- Leaflet & MarkerCluster -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.4.1/dist/MarkerCluster.css" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.4.1/dist/MarkerCluster.Default.css" />
+    <script src="https://unpkg.com/leaflet.markercluster@1.4.1/dist/leaflet.markercluster.js"></script>
+
+    <!-- Chart.js -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 
-    <style>
-        body {
-            background-color: #121212;
-            color: #e0e0e0;
-        }
-        #map {
-            height: 100vh;
-            width: 100%;
-            background-color: #1a1a1a;
-        }
-    </style>
+    <!-- Favicon -->
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>💧</text></svg>">
+
+    <!-- CSS Customizado -->
+    <link rel="stylesheet" href="/static/style.css" />
 </head>
-<body class="h-screen flex flex-col overflow-hidden">
-
-    <!-- Header do Sistema -->
-    <header class="bg-gray-900 border-b border-gray-800 p-4 flex justify-between items-center shadow-md z-10">
-        <div class="flex items-center space-x-3">
-            <span class="bg-blue-600 text-white font-bold px-3 py-1 rounded text-sm">S.M.A.R.</span>
-            <h1 class="text-lg font-semibold tracking-wide">RECIFE • MONITORAMENTO</h1>
-        </div>
-        <div class="text-xs text-gray-400">
-            Painel de Alagamentos e Dinâmica Hidrológica
-        </div>
-    </header>
-
-    <!-- Corpo Principal -->
-    <div class="flex flex-1 relative overflow-hidden">
+<body>
+    <div class="dashboard-container">
         
-        <!-- Sidebar Esquerda: Filtros e Lista de Áreas de Risco -->
-        <aside class="w-80 bg-gray-900 border-r border-gray-800 flex flex-col z-10 p-4 space-y-4 overflow-y-auto">
-            <div>
-                <label class="text-xs font-semibold text-gray-400 uppercase">Filtrar por RPA:</label>
-                <select id="filtro-rpa" class="w-full mt-1 bg-gray-800 border border-gray-700 rounded p-2 text-sm text-white focus:outline-none focus:border-blue-500">
-                    <option value="">Todas as RPAs</option>
-                </select>
-            </div>
-
-            <div>
-                <label class="text-xs font-semibold text-gray-400 uppercase">Filtrar por Risco:</label>
-                <select id="filtro-risco" class="w-full mt-1 bg-gray-800 border border-gray-700 rounded p-2 text-sm text-white focus:outline-none focus:border-blue-500">
-                    <option value="">Todos os Níveis</option>
-                    <option value="ALTO">Alto Risco</option>
-                    <option value="MODERADO">Moderado Risco</option>
-                    <option value="BAIXO">Baixo Risco</option>
-                </select>
-            </div>
-
-            <button id="btn-atualizar" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded text-sm transition duration-200">
-                🔄 Atualizar Dados
-            </button>
-
-            <div class="border-t border-gray-800 pt-3 flex-1 flex flex-col">
-                <h3 class="text-xs font-semibold text-gray-400 uppercase mb-2">Áreas de Risco Monitoradas</h3>
-                <div id="lista-bairros" class="space-y-2 overflow-y-auto flex-1 pr-1">
-                    <!-- Preenchido dinamicamente pelo JavaScript -->
+        <!-- SIDEBAR DE CONTROLE E FILTROS -->
+        <aside class="sidebar">
+            <div class="sidebar-header">
+                <div class="brand-title">
+                    <span class="brand-icon"><i class="fa-solid fa-water"></i></span>
+                    <div>
+                        <h2>S.M.A.R.</h2>
+                        <span class="brand-subtitle">Recife • Monitoramento</span>
+                    </div>
                 </div>
+                <button id="config-btn" class="icon-button" title="Configurações e Exportação PDF">
+                    <i class="fa-solid fa-file-pdf"></i>
+                </button>
+            </div>
+
+            <!-- Filtros Rápidos -->
+            <div class="filter-controls">
+                <div class="filter-group">
+                    <label for="rpa-filter"><i class="fa-solid fa-layer-group"></i> Filtrar por RPA:</label>
+                    <div class="select-wrapper">
+                        <select id="rpa-filter">
+                            <option value="all">Todas as RPAs</option>
+                            <option value="1">RPA 1 (Centro)</option>
+                            <option value="2">RPA 2 (Zona Norte)</option>
+                            <option value="3">RPA 3 (Noroeste)</option>
+                            <option value="4">RPA 4 (Oeste)</option>
+                            <option value="5">RPA 5 (Sudoeste)</option>
+                            <option value="6">RPA 6 (Sul)</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="filter-group">
+                    <label for="risk-filter"><i class="fa-solid fa-gauge-high"></i> Filtrar por Risco:</label>
+                    <div class="select-wrapper">
+                        <select id="risk-filter">
+                            <option value="all">Todos os Níveis</option>
+                            <option value="ALTO">Alto Risco</option>
+                            <option value="MODERADO">Moderado</option>
+                            <option value="BAIXO">Baixo Risco</option>
+                        </select>
+                    </div>
+                </div>
+
+                <button id="refresh-btn" class="refresh-button">
+                    <i class="fa-solid fa-rotate"></i> Atualizar Dados
+                </button>
+            </div>
+
+            <!-- Campo de Busca -->
+            <div class="filter-group search-group">
+                <label for="search-bairro"><i class="fa-solid fa-magnifying-glass"></i> Buscar Bairro:</label>
+                <div class="search-input-wrapper">
+                    <input type="text" id="search-bairro" placeholder="Digite o nome do bairro..." autocomplete="off">
+                    <i class="fa-solid fa-search search-icon"></i>
+                </div>
+            </div>
+
+            <!-- Lista de Bairros -->
+            <div class="bairros-list-container" id="bairros-list-container">
+                <div class="bairros-list-header">
+                    <h3><i class="fa-solid fa-map-location-dot"></i> Áreas de Risco</h3>
+                    <span class="live-dot" title="Sincronizado"></span>
+                </div>
+                <div id="bairros-list"></div>
             </div>
         </aside>
 
-        <!-- Centro: Mapa em Modo Escuro -->
-        <main class="flex-1 relative">
-            <div id="map"></div>
+        <!-- CONTEÚDO PRINCIPAL -->
+        <main class="main-content">
+            <!-- Banner de Alerta Crítico Global -->
+            <div id="alert-banner" class="alert-banner" style="display: none;">
+                <i class="fa-solid fa-triangle-exclamation"></i>
+                <span id="alert-banner-text"></span>
+            </div>
+
+            <!-- Header Superior -->
+            <header class="top-header">
+                <div class="header-left">
+                    <span class="badge-live"><span class="pulse-indicator"></span> SISTEMA AO VIVO</span>
+                    <h1 class="header-app-title">Painel de Alagamentos e Dinâmica Hidrológica</h1>
+                    <span class="header-author">Desenvolvido por: <strong>Maria Eduarda S. Silva</strong> (IFPE)</span>
+                </div>
+                <div class="header-right">
+                    <div class="update-card">
+                        <i class="fa-regular fa-clock"></i>
+                        <span>Última Atualização: <strong id="last-update">--:--:--</strong></span>
+                    </div>
+                </div>
+            </header>
+
+            <!-- Grid: Mapa + Painel da Direita -->
+            <div class="main-grid">
+                <section class="map-section">
+                    <div id="map"></div>
+                    
+                    <!-- Legenda com Glassmorphism -->
+                    <div class="map-legend">
+                        <h4><i class="fa-solid fa-circle-info"></i> Legenda de Risco</h4>
+                        <div class="legend-grid">
+                            <div class="legend-item"><div class="legend-color color-alto"></div><span>Alto Risco</span></div>
+                            <div class="legend-item"><div class="legend-color color-moderado"></div><span>Moderado</span></div>
+                            <div class="legend-item"><div class="legend-color color-baixo"></div><span>Baixo Risco</span></div>
+                            <div class="legend-item">
+                                <div class="legend-circle bg-red-600"><i class="fa-solid fa-water"></i></div>
+                                <span>Alagamento Grave</span>
+                            </div>
+                            <div class="legend-item">
+                                <div class="legend-circle bg-amber-600"><i class="fa-solid fa-water"></i></div>
+                                <span>Alagamento Moderado</span>
+                            </div>
+                            <div class="legend-item">
+                                <div class="legend-circle bg-blue-500 border-station"></div>
+                                <span>Estação CEMADEN/APAC</span>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <aside class="right-panel">
+                    <div class="info-card">
+                        <div class="card-head">
+                            <h3><i class="fa-solid fa-chart-simple"></i> Bairros Monitorados</h3>
+                        </div>
+                        <div class="info-numbers">
+                            <div class="number-box total">
+                                <div class="value" id="total-monitored">0</div>
+                                <div class="label">Total</div>
+                            </div>
+                            <div class="number-box alto">
+                                <div class="value" id="total-high-risk">0</div>
+                                <div class="label">Alto Risco</div>
+                            </div>
+                            <div class="number-box moderado">
+                                <div class="value" id="total-medium-risk">0</div>
+                                <div class="label">Moderado</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="chart-card">
+                        <div class="card-head">
+                            <h3><i class="fa-solid fa-chart-pie"></i> Distribuição de Risco</h3>
+                        </div>
+                        <div class="chart-container">
+                            <canvas id="risk-chart"></canvas>
+                        </div>
+                    </div>
+
+                    <div class="chart-card">
+                        <div class="card-head">
+                            <h3><i class="fa-solid fa-chart-column"></i> Probabilidade por RPA</h3>
+                        </div>
+                        <div class="chart-container">
+                            <canvas id="probability-chart"></canvas>
+                        </div>
+                    </div>
+                </aside>
+            </div>
         </main>
+    </div>
+    
+    <!-- Modal do Bairro -->
+    <div id="bairro-modal" class="fixed inset-0 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 z-[2000] opacity-0 invisible transition-all duration-300"></div>
 
-        <!-- Sidebar Direita: Estatísticas e Distribuição -->
-        <aside class="w-80 bg-gray-900 border-l border-gray-800 flex flex-col z-10 p-4 space-y-6 overflow-y-auto">
-            <div>
-                <h3 class="text-xs font-semibold text-gray-400 uppercase mb-3">Bairros Monitorados</h3>
-                <div class="grid grid-cols-3 gap-2 text-center">
-                    <div class="bg-gray-800 p-2 rounded border border-gray-700">
-                        <span id="stat-total" class="block text-lg font-bold text-white">0</span>
-                        <span class="text-[10px] text-gray-400 uppercase">Total</span>
-                    </div>
-                    <div class="bg-gray-800 p-2 rounded border border-gray-700">
-                        <span id="stat-alto" class="block text-lg font-bold text-red-500">0</span>
-                        <span class="text-[10px] text-gray-400 uppercase">Alto Risco</span>
-                    </div>
-                    <div class="bg-gray-800 p-2 rounded border border-gray-700">
-                        <span id="stat-moderado" class="block text-lg font-bold text-yellow-500">0</span>
-                        <span class="text-[10px] text-gray-400 uppercase">Moderado</span>
-                    </div>
-                </div>
+    <!-- Modal de Configurações -->
+    <div id="config-modal" class="modal-overlay">
+        <div class="modal-content" style="max-width: 780px;">
+            <div class="modal-header">
+                <h2 class="modal-title"><i class="fa-solid fa-sliders"></i> Configurações e Exportação</h2>
+                <button id="config-modal-close" class="modal-close">&times;</button>
             </div>
-
-            <div class="bg-gray-800 p-3 rounded border border-gray-700">
-                <h4 class="text-xs font-semibold text-gray-400 uppercase mb-2">Distribuição de Risco</h4>
-                <div class="relative h-48 flex items-center justify-center">
-                    <canvas id="graficoRisco"></canvas>
-                </div>
-            </div>
-        </aside>
-
+            <form id="config-form" class="modal-body"></form>
+        </div>
     </div>
 
-    <!-- Leaflet JS -->
-    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+    <div id="toast-container"></div>
 
-    <script>
-        // Inicialização do Mapa centrado em Recife com o tema Escuro (CartoDB Dark Matter)
-        const map = L.map('map', {
-            zoomControl: false
-        }).setView([-8.0476, -34.8770], 12);
-
-        L.control.zoom({ position: 'bottomright' }).addTo(map);
-
-        // Camada de tiles escura gratuita e sem necessidade de chaves/tokens
-        L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-            maxZoom: 19,
-            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
-            subdomains: 'abcd'
-        }).addTo(map);
-
-        let geojsonLayer = null;
-        let dadosGlobais = null;
-        let graficoDoughnut = null;
-
-        async function carregarDados() {
-            try {
-                const response = await fetch('/api/dados');
-                const data = await response.json();
-                dadosGlobais = data;
-
-                document.getElementById('stat-total').innerText = data.estatisticas.total_bairros;
-                document.getElementById('stat-alto').innerText = data.estatisticas.alto_risco;
-                document.getElementById('stat-moderado').innerText = data.estatisticas.moderado_risco;
-
-                atualizarListaBairros(data.bairros);
-                atualizarGrafico(data.estatisticas);
-                await carregarGeoJson(data.bairros);
-            } catch (error) {
-                console.error("Erro ao carregar dados da API:", error);
-            }
-        }
-
-        async function carregarGeoJson(bairrosRisco) {
-            try {
-                const response = await fetch('/api/geo/bairros');
-                const geojsonData = await response.json();
-
-                if (geojsonLayer) {
-                    map.removeLayer(geojsonLayer);
-                }
-
-                const riscoMap = {};
-                bairrosRisco.forEach(b => {
-                    riscoMap[b.id] = b;
-                });
-
-                geojsonLayer = L.geoJSON(geojsonData, {
-                    style: function(feature) {
-                        const id = feature.properties.bairro_cod || feature.properties.id;
-                        const info = riscoMap[id];
-                        let cor = '#4CAF50'; // Baixo por defeito
-
-                        if (info) {
-                            if (info.nivel_risco === 'ALTO') cor = '#FF4444';
-                            else if (info.nivel_risco === 'MODERADO') cor = '#FFA500';
-                        }
-
-                        return {
-                            color: '#ffffff',
-                            weight: 1,
-                            fillColor: cor,
-                            fillOpacity: 0.6
-                        };
-                    },
-                    onEachFeature: function(feature, layer) {
-                        const props = feature.properties;
-                        const id = props.bairro_cod || props.id;
-                        const info = riscoMap[id];
-                        const nome = props.bairro_nom || props.nome || 'Bairro';
-
-                        let conteudo = `<strong>${nome}</strong>`;
-                        if (info) {
-                            conteudo += `<br>Risco: <b>${info.nivel_risco}</b><br>Precipitação 1h: ${info.precipitacao_1h} mm`;
-                        }
-                        layer.bindPopup(conteudo);
-                    }
-                }).addTo(map);
-
-            } catch (error) {
-                console.error("Erro ao carregar o GeoJSON:", error);
-            }
-        }
-
-        function atualizarListaBairros(bairros) {
-            const container = document.getElementById('lista-bairros');
-            container.innerHTML = '';
-
-            bairros.forEach(b => {
-                let corBadge = 'bg-green-900 text-green-300';
-                if (b.nivel_risco === 'ALTO') corBadge = 'bg-red-900 text-red-300';
-                else if (b.nivel_risco === 'MODERADO') corBadge = 'bg-yellow-900 text-yellow-300';
-
-                const div = document.createElement('div');
-                div.className = 'bg-gray-800 p-2 rounded flex justify-between items-center text-xs border border-gray-700';
-                div.innerHTML = `
-                    <span class="font-medium text-white truncate max-w-[150px]">${b.nome}</span>
-                    <span class="px-2 py-0.5 rounded text-[10px] font-bold ${corBadge}">${b.nivel_risco}</span>
-                `;
-                container.appendChild(div);
-            });
-        }
-
-        function atualizarGrafico(stats) {
-            const ctx = document.getElementById('graficoRisco').getContext('2d');
-            if (graficoDoughnut) {
-                graficoDoughnut.destroy();
-            }
-
-            graficoDoughnut = new Chart(ctx, {
-                type: 'doughnut',
-                data: {
-                    labels: ['Alto', 'Moderado', 'Baixo'],
-                    datasets: [{
-                        data: [stats.alto_risco, stats.moderado_risco, stats.baixo_risco],
-                        backgroundColor: ['#FF4444', '#FFA500', '#4CAF50'],
-                        borderWidth: 0
-                    }]
-                },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    plugins: {
-                        legend: {
-                            position: 'bottom',
-                            labels: {
-                                color: '#e0e0e0',
-                                boxWidth: 12,
-                                font: { size: 10 }
-                            }
-                        }
-                    }
-                }
-            });
-        }
-
-        document.getElementById('btn-atualizar').addEventListener('click', carregarDados);
-
-        // Carregar dados ao iniciar a página
-        carregarDados();
-    </script>
+    <script src="/static/app.js"></script>
 </body>
 </html>
