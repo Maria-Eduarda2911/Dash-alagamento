@@ -8,6 +8,7 @@ import functools
 import math
 import os
 from contextlib import asynccontextmanager
+import sys
 
 import redis.asyncio as redis
 from fastapi_cache import FastAPICache
