@@ -13,6 +13,8 @@
 > *"Prever um alagamento não é apenas antecipar a água que cai do céu, mas proteger as vidas que estão em seu caminho."*  
 > — **Maria Eduarda Santos Silva**
 
+# Link : https://dash-alagamento.vercel.app/
+
 ---
 
 ## 📌 Visão Geral
@@ -27,21 +29,6 @@ Devido ao relevo plano, baixa altitude e forte influência da tábua de marés, 
 
 ### 1. Painel Principal (Dashboard Georreferenciado)
 Interface dividida por polígonos espaciais com coloração semântica de risco, filtragem instantânea por RPA, busca dinâmica e gráficos reativos:
-
-+-----------------------------------------------------------------------------------------------+
-| S.M.A.R.  |  PAINEL DE ALAGAMENTOS E DINÂMICA HIDROLÓGICA               [SISTEMA AO VIVO]    |
-+-----------+-------------------------------------------------------------+---------------------+
-| Filtros   |                                                             | BAIRROS MONITORADOS |
-| [RPA]     |                        MAPA LEAFLET                         | [94] [0] [94]       |
-| [Risco]   |             (94 Bairros Georreferenciados)                  | Total Alto Moderado |
-|           |                                                             +---------------------+
-| Buscar:   |                                                             | DISTRIBUIÇÃO RISCO  |
-| [ Recife] |                                                             |     (Doughnut)      |
-|           |                                                             +---------------------+
-| Áreas de  |                                                             | PROB. POR RPA       |
-| Risco...  |  [Legenda Flutuante em Glassmorphism]                       |     (Barras Horiz.) |
-+-----------+-------------------------------------------------------------+---------------------+
-
 
 ![Dashboard S.M.A.R.](screenshots/painel.jpeg)
 
