@@ -7,3 +7,5 @@ jinja2
 httpx
 fastapi-cache2
 pandas
+upstash-redis
+httpx

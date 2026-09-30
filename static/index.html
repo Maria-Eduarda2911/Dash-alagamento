@@ -56,7 +56,7 @@
                     <button id="theme-btn" class="icon-button" title="Alternar tema claro/escuro" aria-label="Alternar tema claro/escuro">
                         <i class="fa-solid fa-sun"></i>
                     </button>
-                    <button id="config-btn" class="icon-button" title="Configurações e Exportação PDF">
+                    <button id="config-btn" class="icon-button" title="Gerar relatório em PDF (hoje x últimos 5 dias)" aria-label="Gerar relatório em PDF">
                         <i class="fa-solid fa-file-pdf"></i>
                     </button>
                 </div>
@@ -232,6 +232,11 @@
     </div>
 
     <div id="toast-container"></div>
+
+    <!-- Relatório em PDF -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.31/jspdf.plugin.autotable.min.js"></script>
+    <script src="/static/relatorio.js"></script>
 
     <script src="/static/app.js"></script>
 </body>

@@ -7,8 +7,10 @@ import asyncio
 import functools
 import math
 import os
-from contextlib import asynccontextmanager
+import time
 import sys
+from contextlib import asynccontextmanager
+
 import redis.asyncio as redis
 from fastapi_cache import FastAPICache
 from fastapi_cache.backends.redis import RedisBackend
@@ -23,11 +25,14 @@ from .services import (
     fetch_dados_nivel_mar,
     fetch_pontos_alagamento_waze,
     fetch_dados_radares_apac,
+    obter_status_fontes,
+    diagnosticar_apac,
     DadosChuva,
     DadosNivelMar,
     DadosRadar,
     PontoAlagamento,
 )
+from .historico import resumir_janelas, N_JANELAS
 from .logic import (
     calcular_risco_bairro,
     RiskConfig,
@@ -40,6 +45,9 @@ from .logic import (
 from .geo_utils import get_bairros_geojson, load_bairros_data
 from .utils import haversine_distance
 
+# Configurar logging
+# Em ambientes serverless (ex.: Vercel) o disco é somente leitura, então o log em arquivo é opcional:
+# se não der para criar a pasta/arquivo, usa só o console.
 # Configuração de logging 100% segura para Vercel (apenas consola)
 log_handlers = [logging.StreamHandler(sys.stdout)]
 
@@ -122,6 +130,41 @@ def selecionar_proximas(estacoes: list, lat: float, lon: float) -> list:
     return [e for e in com_distancia if e["dist"] <= RAIO_MAX_KM][:N_ESTACOES]
 
 
+# --- Cache Redis (Upstash) ---------------------------------------------------------------
+# Em ambientes serverless (Vercel) o evento "lifespan" nem sempre roda, então o cache também é
+# inicializado sob demanda, na primeira requisição. Se falhar, tenta de novo depois de 60 s.
+_cache_ultima_tentativa = 0.0
+
+
+async def garantir_cache() -> bool:
+    """Inicializa o cache Redis se ainda não estiver ativo. Retorna True se o cache está disponível."""
+    global _cache_ultima_tentativa
+    if FastAPICache._backend:
+        return True
+    if not getattr(settings, "REDIS_URL", None):
+        return False
+    agora = time.monotonic()
+    if _cache_ultima_tentativa and agora - _cache_ultima_tentativa < 60:
+        return False
+    _cache_ultima_tentativa = agora
+    try:
+        logger.info("🚀 Tentando conectar ao Redis...")
+        redis_client = redis.from_url(settings.REDIS_URL, encoding="utf-8", decode_responses=True)
+        await redis_client.ping()
+        FastAPICache.init(RedisBackend(redis_client), prefix="fastapi-cache")
+        logger.info("✅ Cache Redis inicializado com sucesso.")
+        return True
+    except Exception as e:
+        logger.warning(f"⚠️ Não foi possível conectar ao Redis: {type(e).__name__}: {e}. O cache estará desativado.")
+        return False
+
+
+async def limpar_cache_dados() -> None:
+    """Invalida o cache de /api/dados (não faz nada se o cache não estiver disponível)."""
+    if await garantir_cache():
+        await FastAPICache.clear(namespace="dados_bairros")
+
+
 def safe_cache(expire: int, namespace: str):
     """
     Decorador de cache que só é aplicado se o backend do cache estiver inicializado.
@@ -130,7 +173,7 @@ def safe_cache(expire: int, namespace: str):
     def decorator(func):
         @functools.wraps(func)
         async def wrapper(*args, **kwargs):
-            if FastAPICache._backend:
+            if await garantir_cache():
                 cached_func = cache(expire=expire, namespace=namespace)(func)
                 return await cached_func(*args, **kwargs)
 
@@ -143,17 +186,11 @@ def safe_cache(expire: int, namespace: str):
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Lógica de inicialização (startup)
-    try:
-        logger.info("🚀 Tentando conectar ao Redis...")
-        redis_client = redis.from_url(settings.REDIS_URL, encoding="utf-8", decode_responses=True)
-        await redis_client.ping()
-        FastAPICache.init(RedisBackend(redis_client), prefix="fastapi-cache")
-        logger.info("✅ Cache Redis inicializado com sucesso.")
-    except Exception as e:
-        logger.warning(f"⚠️ Não foi possível conectar ao Redis: {e}. O cache estará desativado.")
+    await garantir_cache()
     yield
     # Lógica de finalização (shutdown)
-    if FastAPICache._backend:
+    # Na Vercel várias instâncias compartilham o mesmo Redis: limpar tudo no shutdown apagaria o cache das outras.
+    if FastAPICache._backend and not os.getenv("VERCEL"):
         logger.info("🔌 Fechando conexão com o Redis...")
         await FastAPICache.clear()
 
@@ -256,6 +293,9 @@ async def get_dados_dinamicos():
                 ),
             )
 
+            # Chuva de cada janela de 24 h (0 = últimas 24 h, 1 = 24 a 48 h atrás, ...)
+            historico_chuva = [interpolar_idw(chuva_proximas, f"chuva_d{k}") for k in range(N_JANELAS)]
+
             meteo = {
                 "chuva_1h": chuva_1h,
                 "chuva_24h": chuva_24h,
@@ -286,6 +326,7 @@ async def get_dados_dinamicos():
                 "fontes": fontes_chuva,
                 "fontes_atmos": fontes_atmos,
                 "meteo": meteo,
+                "historico": historico_chuva,
             }
 
         if bairros_sem_chuva:
@@ -296,7 +337,7 @@ async def get_dados_dinamicos():
 
         # 2. Processar e calcular o risco para cada bairro
         bairros_processados = []
-        padrao = {"dados": DadosChuva(), "fontes": [], "fontes_atmos": [], "meteo": {}}
+        padrao = {"dados": DadosChuva(), "fontes": [], "fontes_atmos": [], "meteo": {}, "historico": [None] * N_JANELAS}
         for bairro_base in BAIRROS_BASE:
             info = dados_por_bairro.get(bairro_base["id"], padrao)
 
@@ -305,6 +346,7 @@ async def get_dados_dinamicos():
             bairro_com_risco["estacoes_proximas"] = info["fontes"]
             bairro_com_risco["estacoes_atmosfericas"] = info["fontes_atmos"]
             bairro_com_risco["meteo"] = info["meteo"]
+            bairro_com_risco["historico_chuva"] = info["historico"]
             bairros_processados.append(bairro_com_risco)
 
         # 3. Montar a resposta final
@@ -322,6 +364,19 @@ async def get_dados_dinamicos():
             alerta_geral = "SITUAÇÃO NORMAL - BAIXO RISCO"
             cor_alerta = "#4CAF50"
 
+        agora = agora_recife()
+        historico = {
+            "janelas": resumir_janelas(
+                bairros_processados,
+                current_risk_config.chuva_24h_moderado,
+                current_risk_config.chuva_24h_alto,
+                agora,
+            ),
+            "limiar_moderado_24h": current_risk_config.chuva_24h_moderado,
+            "limiar_alto_24h": current_risk_config.chuva_24h_alto,
+            "observacao": "Janelas móveis de 24 h (não são dias de calendário), até 120 h de histórico.",
+        }
+
         response = {
             "alerta_geral": alerta_geral,
             "cor_alerta": cor_alerta,
@@ -330,6 +385,7 @@ async def get_dados_dinamicos():
             "radares": radares,
             "tendencia_mar_proximas_horas": dados_mar.proximas_horas,
             "pontos_alagamento": pontos_alagamento,
+            "historico": historico,
             "estatisticas": {
                 "total_bairros": len(bairros_processados),
                 "alto_risco": alto,
@@ -340,6 +396,7 @@ async def get_dados_dinamicos():
             "metadados": {
                 "fonte_dados": "APAC (API Oficial), Waze/COP",
                 "preset_risco": nome_preset_ativo(),
+                "fontes": obter_status_fontes(),
                 "ultima_atualizacao": agora_recife().strftime("%d/%m/%Y %H:%M:%S")
             }
         }
@@ -382,6 +439,15 @@ async def get_dados_radares():
         raise HTTPException(status_code=500, detail=f"Erro ao carregar dados dos radares: {e}")
 
 
+@app.get("/api/diagnostico")
+async def diagnostico_apac():
+    """
+    Testa, a partir deste servidor, se a APAC está acessível (status HTTP, tempo ou tipo de erro).
+    Útil para saber se o problema é a rede/região do servidor e não o código.
+    """
+    return JSONResponse(content=await diagnosticar_apac())
+
+
 @app.get("/health")
 async def health_check():
     """Health check simples"""
@@ -395,7 +461,7 @@ async def clear_dados_cache():
     Permite forçar a busca de novos dados das APIs externas.
     """
     logger.info("🚨 Recebida solicitação para invalidar o cache 'dados_bairros'.")
-    await FastAPICache.clear(namespace="dados_bairros")
+    await limpar_cache_dados()
     logger.info("✅ Cache 'dados_bairros' invalidado com sucesso.")
     return {"status": "success", "message": "Cache para /api/dados foi invalidado."}
 
@@ -420,7 +486,7 @@ async def update_risk_config(new_config: RiskConfig):
         setattr(current_risk_config, field, value)
     marcar_preset_personalizado()
 
-    await FastAPICache.clear(namespace="dados_bairros")
+    await limpar_cache_dados()
 
     logger.info("✅ Configuração de risco atualizada e cache invalidado.")
     return current_risk_config
@@ -440,6 +506,6 @@ async def ativar_preset(nome: str):
     except KeyError:
         raise HTTPException(status_code=404, detail=f"Preset '{nome}' não existe. Use: {', '.join(PRESETS)}.")
 
-    await FastAPICache.clear(namespace="dados_bairros")
+    await limpar_cache_dados()
     logger.info(f"✅ Preset de risco '{nome}' ativado e cache invalidado.")
     return current_risk_config
