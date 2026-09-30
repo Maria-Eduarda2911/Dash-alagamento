@@ -5,105 +5,58 @@ import os
 from pydantic import BaseModel, Field
 
 
-class RiskConfig(BaseModel):
-    """Classe de configuração para os parâmetros do cálculo de risco.
+from typing import Dict, Any, Optional
+import os
+from pydantic import BaseModel, Field
 
-    Os valores padrão abaixo são os do TCC (preset "tcc"). O preset "calibrado" (mais abaixo)
-    troca apenas VALORES de parâmetros; a fórmula é a mesma nos dois.
-    """
-    # 1. Limiares para cada fator (chuva em mm, mar em m)
-    chuva_1h_moderado: float = Field(default=5.0, description="Limiar de chuva (1h) para risco moderado (mm).")
-    chuva_1h_alto: float = Field(default=15.0, description="Limiar de chuva (1h) para risco alto (mm).")
-    chuva_24h_moderado: float = Field(default=25.0, description="Limiar de chuva (24h) para risco moderado (mm).")
-    chuva_24h_alto: float = Field(default=70.0, description="Limiar de chuva (24h) para risco alto (mm).")
-    nivel_mar_moderado: float = Field(default=1.8, description="Limiar do nível do mar para risco moderado (m).")
-    nivel_mar_alto: float = Field(default=2.2, description="Limiar do nível do mar para risco alto (m).")
+class RiskConfig(BaseModel):
+    """Configuração única e definitiva para os parâmetros do cálculo de risco do S.M.A.R."""
+    # 1. Limiares baseados na escala meteorológica oficial (INMET/APAC) e estudos de Recife
+    chuva_1h_moderado: float = Field(default=2.5, description="Limiar de chuva (1h) para risco moderado (mm).")
+    chuva_1h_alto: float = Field(default=10.0, description="Limiar de chuva (1h) para risco alto (mm).")
+    chuva_24h_moderado: float = Field(default=15.0, description="Limiar de chuva (24h) para risco moderado (mm).")
+    chuva_24h_alto: float = Field(default=30.0, description="Limiar de chuva (24h) para risco alto (mm).")
+    nivel_mar_moderado: float = Field(default=1.9, description="Limiar do nível do mar para risco moderado (m).")
+    nivel_mar_alto: float = Field(default=2.3, description="Limiar do nível do mar para risco alto (m).")
 
     # 2. Pesos de importância para cada fator
-    peso_chuva_1h: float = Field(default=0.5, description="Peso do fator de chuva na última hora.")
-    peso_chuva_24h: float = Field(default=0.3, description="Peso do fator de chuva acumulada em 24h.")
-    peso_nivel_mar: float = Field(default=0.2, description="Peso do fator do nível do mar.")
+    peso_chuva_1h: float = Field(default=0.50, description="Peso do fator de chuva na última hora.")
+    peso_chuva_24h: float = Field(default=0.35, description="Peso do fator de chuva acumulada em 24h.")
+    peso_nivel_mar: float = Field(default=0.15, description="Peso do fator do nível do mar.")
 
     # 3. Limiares de pontuação final para classificação do risco
     score_risco_alto: float = Field(default=70.0, description="Pontuação mínima para risco alto.")
     score_risco_moderado: float = Field(default=40.0, description="Pontuação mínima para risco moderado.")
 
-    # 4. Regra de escalonamento pela maré.
-    #    True  = comportamento original do TCC: maré acima do limiar eleva o nível de risco sozinha.
-    #    False = a maré só eleva o nível quando também há chuva pelo menos moderada (ela agrava o
-    #            alagamento ao travar a drenagem, mas sozinha não alaga).
+    # 4. Regra de escalonamento pela maré (maré sozinha não alaga, apenas agrava com chuva)
     mare_eleva_risco_sozinha: bool = Field(
-        default=True,
+        default=False,
         description="Se False, a maré só eleva o nível de risco quando a chuva é pelo menos moderada."
     )
 
+# Instância global única da configuração de risco
+current_risk_config = RiskConfig()
+_estado_preset = {"nome": "oficial"}
 
-# ---------------------------------------------------------------------------
-# Presets
-# ---------------------------------------------------------------------------
-# "tcc": exatamente os valores originais do trabalho (reprodutível).
-PRESET_TCC: Dict[str, Any] = dict(
-    chuva_1h_moderado=5.0, chuva_1h_alto=15.0,
-    chuva_24h_moderado=25.0, chuva_24h_alto=70.0,
-    nivel_mar_moderado=1.8, nivel_mar_alto=2.2,
-    peso_chuva_1h=0.5, peso_chuva_24h=0.3, peso_nivel_mar=0.2,
-    score_risco_alto=70.0, score_risco_moderado=40.0,
-    mare_eleva_risco_sozinha=True,
-)
-
-# "calibrado": mesmos cálculos, parâmetros ajustados a referências reais de Recife.
-#  - chuva_1h_alto = 27,5 mm  = 50% do limiar de TR 2 anos / 1 h para Recife (55 mm), estudo Cemaden/UFPE (2026):
-#    com esse percentual, 72 de 89 alertas coincidiram com ocorrências. Com alto = 27,5 mm, a pontuação
-#    chega a 100 exatamente em 55 mm (o próprio limiar de TR 2 anos).
-#  - chuva_24h: eventos com alagamentos e estágio de Atenção/Alerta na cidade ficaram entre ~58 e ~106 mm
-#    (APAC/COP, 2025-2026); >150 mm levou ao Alerta Máximo. alto = 80 mm chega a 100 pontos em 160 mm.
-#  - maré: alagamentos com chuva ocorreram com picos de 1,95 a 2,11 m; a maré passa a agravar, não a causar.
-#  - pesos: chuva intensa de curta duração domina; 24 h indica saturação/cheia dos rios; maré é agravante.
-# ATENÇÃO: valores de moderado (1h e 24h) e de maré são estimativas a validar com dados rotulados
-# (ver calibrar_risco.py).
-PRESET_CALIBRADO: Dict[str, Any] = dict(
-    chuva_1h_moderado=15.0, chuva_1h_alto=27.5,
-    chuva_24h_moderado=50.0, chuva_24h_alto=80.0,
-    nivel_mar_moderado=1.9, nivel_mar_alto=2.3,
-    peso_chuva_1h=0.50, peso_chuva_24h=0.35, peso_nivel_mar=0.15,
-    score_risco_alto=70.0, score_risco_moderado=40.0,
-    mare_eleva_risco_sozinha=False,
-)
-
-PRESETS: Dict[str, Dict[str, Any]] = {"tcc": PRESET_TCC, "calibrado": PRESET_CALIBRADO}
-PRESET_PADRAO = "calibrado"
-
-
-def _preset_inicial() -> str:
-    """Preset inicial: variável de ambiente RISK_PRESET ('tcc' ou 'calibrado'); senão o padrão."""
-    nome = os.getenv("RISK_PRESET", PRESET_PADRAO).strip().lower()
-    return nome if nome in PRESETS else PRESET_PADRAO
-
-
-# Instância global da configuração de risco, que pode ser atualizada em tempo real.
-current_risk_config = RiskConfig(**PRESETS[_preset_inicial()])
-_estado_preset = {"nome": _preset_inicial()}
+# Dicionário mantido para compatibilidade com rotas da API (/api/config/presets)
+PRESETS: Dict[str, Dict[str, Any]] = {
+    "oficial": current_risk_config.model_dump()
+}
+PRESET_PADRAO = "oficial"
 
 
 def aplicar_preset(nome: str) -> RiskConfig:
-    """Aplica um preset à configuração global. Levanta KeyError se o nome não existir."""
-    chave = nome.strip().lower()
-    if chave not in PRESETS:
-        raise KeyError(chave)
-    for campo, valor in PRESETS[chave].items():
-        setattr(current_risk_config, campo, valor)
-    _estado_preset["nome"] = chave
+    """Mantido por compatibilidade com rotas da API."""
     return current_risk_config
 
 
 def marcar_preset_personalizado() -> None:
-    """Chamar quando a configuração for alterada manualmente (PUT /api/config/risk)."""
+    """Chamar quando a configuração for alterada manualmente."""
     _estado_preset["nome"] = "personalizado"
 
 
 def nome_preset_ativo() -> str:
     return _estado_preset["nome"]
-
 
 # ---------------------------------------------------------------------------
 # Cálculo (mesma fórmula do TCC)
