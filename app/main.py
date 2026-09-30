@@ -128,13 +128,13 @@ def interpolar_direcao_vento(estacoes: list):
 
 
 def preparar_estacoes(estacoes_por_chave) -> list:
-    """Converte o dict de estações dos services em uma lista pronta para calcular distâncias."""
     if not isinstance(estacoes_por_chave, dict):
         return []
     return [
         {"nome": est.nome, "lat": est.latitude, "lon": est.longitude, "dados": est}
         for est in estacoes_por_chave.values()
-        if est.latitude is not None and est.longitude is not None
+        if est.latitude is not None and est.longitude is not None 
+        and "APAC" in est.nome.upper()  # <--- Filtra estritamente apenas estações da APAC
     ]
 
 

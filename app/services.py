@@ -396,6 +396,14 @@ async def fetch_all_dados_chuva_apac() -> Dict[str, EstacaoChuva]:
         codigo = extrair_texto(item, CHAVES_ID) or str(idx)
         nome = extrair_texto(item, CHAVES_NOME) or f"Estação {codigo}"
 
+        # --- FILTRO EXCLUSIVO PARA ESTAÇÕES DA APAC ---
+        nome_upper = nome.upper()
+        if "CEMADEN" in nome_upper:
+            continue
+        # Opcional: se quiser garantir que obrigatoriamente contenha a palavra APAC
+        if "APAC" not in nome_upper:
+            continue
+
         estacoes[codigo] = EstacaoChuva(
             codigo=codigo,
             nome=nome,
@@ -429,6 +437,7 @@ async def fetch_dados_atmosfericos_apac() -> Dict[str, EstacaoAtmosfera]:
 
     registros = extrair_lista(await get_json_apac("variaveis_atmosfericas"))
     sem_coord = desatualizadas = sem_valor = 0
+
 
     for idx, item in enumerate(registros):
         if not isinstance(item, dict):
@@ -524,13 +533,8 @@ async def fetch_pontos_alagamento_waze() -> List[PontoAlagamento]:
     logger.info("Buscando pontos de alagamento: Desativado (ArcGIS removido).")
     return []
 
-
 @com_reserva("estacoes", vazio=list)
 async def fetch_dados_radares_apac() -> List[DadosRadar]:
-    """
-    Obtém os dados geográficos das estações da APAC e envia para o frontend,
-    filtrando estritamente para a região do Recife.
-    """
     logger.info("Buscando dados das estações/radares da APAC...")
     radares = []
 
@@ -546,11 +550,21 @@ async def fetch_dados_radares_apac() -> List[DadosRadar]:
         if lat is None or lon is None:
             continue
 
-        # Filtro Geográfico Estrito (Apenas Recife e vizinhança imediata)
-        if not dentro_bbox(lat, lon, BBOX_RECIFE):
+        # --- FILTRO GEOGRÁFICO EXPANDIDO (Região Metropolitana do Recife) ---
+        # Latitude entre -8.35 e -7.80 | Longitude entre -35.25 e -34.80
+        if not (-8.35 <= lat <= -7.80 and -35.25 <= lon <= -34.80):
             continue
+        # -------------------------------------------------------------------
 
         nome = extrair_texto(item, CHAVES_NOME).strip("() ").title()
+        
+        # Filtro exclusivo APAC
+        nome_upper = nome.upper()
+        if "CEMADEN" in nome_upper or "INMET" in nome_upper:
+            continue
+        if "APAC" not in nome_upper:
+            continue
+
         estacao_id = extrair_texto(item, CHAVES_ID) or str(idx)
 
         radares.append(DadosRadar(
@@ -563,8 +577,6 @@ async def fetch_dados_radares_apac() -> List[DadosRadar]:
         ))
 
     return radares
-
-
 # ----------------------------------------------------------------------------
 # Diagnóstico: a APAC está acessível a partir DESTE servidor?
 # ----------------------------------------------------------------------------
