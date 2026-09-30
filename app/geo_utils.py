@@ -7,7 +7,6 @@ def _load_static_data():
     base_dir = os.path.dirname(__file__)
     root_dir = os.path.abspath(os.path.join(base_dir, ".."))
     
-    # Procura por qualquer variação do nome do geojson na raiz ou na pasta app
     possible_paths = [
         os.path.join(root_dir, "bairro.geojson"),
         os.path.join(root_dir, "bairros.geojson"),
@@ -22,7 +21,7 @@ def _load_static_data():
             break
 
     if not geojson_path:
-        raise FileNotFoundError(f"GeoJSON não encontrado. Certifique-se de enviar 'bairro.geojson' ou 'bairros.geojson' para o repositório.")
+        raise FileNotFoundError("GeoJSON não encontrado.")
 
     with open(geojson_path, "r", encoding="utf-8") as f:
         geojson_data = json.load(f)
@@ -39,6 +38,26 @@ def _load_static_data():
     
     for idx, feature in enumerate(geojson_data.get("features", [])):
         props = feature.setdefault("properties", {})
+        geom = feature.get("geometry", {})
+        coords = geom.get("coordinates", [])
+        
+        # --- CÁLCULO DO CENTROIDE REAL DO POLÍGONO ---
+        centroide = [-8.0476, -34.8770]
+        try:
+            tipo = geom.get("type")
+            ring = []
+            if tipo == "Polygon" and coords:
+                ring = coords[0]
+            elif tipo == "MultiPolygon" and coords and coords[0]:
+                ring = coords[0][0]
+                
+            if ring:
+                lats = [c[1] for c in ring]
+                lons = [c[0] for c in ring]
+                centroide = [sum(lats) / len(lats), sum(lons) / len(lons)]
+        except Exception:
+            pass
+        # --------------------------------------------
         
         bairro_cod = int(
             props.get('CBAIRRCODI') or 
@@ -47,7 +66,6 @@ def _load_static_data():
             idx + 1
         )
         
-        # Lê o nome real do bairro do campo EBAIRRNOME do shapefile/geojson de Recife
         bairro_nom = (
             props.get('EBAIRRNOME') or 
             props.get('EBAIRRNOMEOF') or 
@@ -86,7 +104,7 @@ def _load_static_data():
             'nome_normalizado': nome_formatado.lower(),
             'vulnerabilidade': vulnerabilidade,
             'area_km2': area_km2,
-            'centro': [-8.0476, -34.8770]
+            'centro': centroide  # <-- Usa o centroide calculado individualmente
         }
         bairros_data.append(bairro_info)
     

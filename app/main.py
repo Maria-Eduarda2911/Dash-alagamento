@@ -7,17 +7,14 @@ import asyncio
 import functools
 import math
 import os
+import logging
 import time
-import sys
 from contextlib import asynccontextmanager
 
-import redis.asyncio as redis
-from fastapi_cache import FastAPICache
-from fastapi_cache.backends.redis import RedisBackend
-from fastapi_cache.decorator import cache
 
 # Importações da nova estrutura
 from .settings import settings
+from .cache_dados import safe_cache, garantir_cache, limpar_cache_dados
 from .core import BAIRROS_BASE
 from .services import (
     fetch_all_dados_chuva_apac,
@@ -48,14 +45,34 @@ from .utils import haversine_distance
 # Configurar logging
 # Em ambientes serverless (ex.: Vercel) o disco é somente leitura, então o log em arquivo é opcional:
 # se não der para criar a pasta/arquivo, usa só o console.
-# Configuração de logging 100% segura para Vercel (apenas consola)
-log_handlers = [logging.StreamHandler(sys.stdout)]
+
+log_handlers: list[logging.Handler] = [
+    logging.StreamHandler()
+]
+
+# Em ambiente local, salva também em arquivo.
+# Na Vercel, os logs ficam no sistema de logs da própria plataforma.
+if not os.getenv("VERCEL"):
+    try:
+        log_directory = "logs"
+        os.makedirs(log_directory, exist_ok=True)
+
+        file_handler = logging.FileHandler(
+            os.path.join(log_directory, "app.log"),
+            encoding="utf-8"
+        )
+
+        log_handlers.append(file_handler)
+
+    except OSError:
+        pass
 
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s - %(levelname)s - %(name)s - %(message)s",
-    handlers=log_handlers
+    handlers=log_handlers,
 )
+
 logger = logging.getLogger(__name__)
 
 # Horário de Recife (UTC-3, sem horário de verão). Servidores como a Vercel rodam em UTC,
@@ -66,10 +83,11 @@ FUSO_RECIFE = timezone(timedelta(hours=-3))
 def agora_recife() -> datetime:
     return datetime.now(FUSO_RECIFE)
 
-# Quantas estações entram na interpolação de cada bairro e a que distância máxima (km).
-# Estações além do raio são ignoradas: melhor "sem dados" do que dado de uma estação a 60 km.
+# Cada bairro usa SEMPRE as N estações mais próximas dele (entre as que têm dados recentes), por mais
+# longe que estejam. Acima de DISTANCIA_CONFIAVEL_KM a estimativa é marcada como pouco confiável
+# (campo "distante" em cada estação), mas a estação continua sendo mostrada e usada.
 N_ESTACOES = 3
-RAIO_MAX_KM = 30.0
+DISTANCIA_CONFIAVEL_KM = 30.0
 
 CAMPOS_CHUVA = ["precipitacao_1h", "precipitacao_3h", "precipitacao_6h", "precipitacao_24h"]
 CAMPOS_ATMOS = ["temperatura", "sensacao_termica", "umidade", "vento_velocidade"]
@@ -121,78 +139,103 @@ def preparar_estacoes(estacoes_por_chave) -> list:
 
 
 def selecionar_proximas(estacoes: list, lat: float, lon: float) -> list:
-    """As N estações mais próximas dentro do raio máximo, cada uma com sua distância (km)."""
+    """As N estações mais próximas de (lat, lon), sem limite de distância, cada uma com sua distância (km)."""
     com_distancia = [
         {**est, "dist": haversine_distance(lat, lon, est["lat"], est["lon"])}
         for est in estacoes
     ]
     com_distancia.sort(key=lambda e: e["dist"])
-    return [e for e in com_distancia if e["dist"] <= RAIO_MAX_KM][:N_ESTACOES]
+    return com_distancia[:N_ESTACOES]
 
 
-# --- Cache Redis (Upstash) ---------------------------------------------------------------
-# Em ambientes serverless (Vercel) o evento "lifespan" nem sempre roda, então o cache também é
-# inicializado sob demanda, na primeira requisição. Se falhar, tenta de novo depois de 60 s.
-_cache_ultima_tentativa = 0.0
-
-
-async def garantir_cache() -> bool:
-    """Inicializa o cache Redis se ainda não estiver ativo. Retorna True se o cache está disponível."""
-    global _cache_ultima_tentativa
-    if FastAPICache._backend:
-        return True
-    if not getattr(settings, "REDIS_URL", None):
-        return False
-    agora = time.monotonic()
-    if _cache_ultima_tentativa and agora - _cache_ultima_tentativa < 60:
-        return False
-    _cache_ultima_tentativa = agora
-    try:
-        logger.info("🚀 Tentando conectar ao Redis...")
-        redis_client = redis.from_url(settings.REDIS_URL, encoding="utf-8", decode_responses=True)
-        await redis_client.ping()
-        FastAPICache.init(RedisBackend(redis_client), prefix="fastapi-cache")
-        logger.info("✅ Cache Redis inicializado com sucesso.")
-        return True
-    except Exception as e:
-        logger.warning(f"⚠️ Não foi possível conectar ao Redis: {type(e).__name__}: {e}. O cache estará desativado.")
-        return False
-
-
-async def limpar_cache_dados() -> None:
-    """Invalida o cache de /api/dados (não faz nada se o cache não estiver disponível)."""
-    if await garantir_cache():
-        await FastAPICache.clear(namespace="dados_bairros")
-
-
-def safe_cache(expire: int, namespace: str):
+def interpolar_bairro(bairro: dict, estacoes_chuva: list, estacoes_atmos: list):
     """
-    Decorador de cache que só é aplicado se o backend do cache estiver inicializado.
-    A verificação é feita em tempo de execução da requisição.
-    """
-    def decorator(func):
-        @functools.wraps(func)
-        async def wrapper(*args, **kwargs):
-            if await garantir_cache():
-                cached_func = cache(expire=expire, namespace=namespace)(func)
-                return await cached_func(*args, **kwargs)
+    Interpola chuva e atmosfera para UM bairro, a partir do centro dele.
 
-            logger.warning("Cache desativado. Executando função sem cache.")
-            return await func(*args, **kwargs)
-        return wrapper
-    return decorator
+    Função pura: só lê os argumentos e devolve dicionários novos. Não altera as listas de estações
+    (selecionar_proximas copia cada estação) nem guarda estado entre chamadas, então o resultado de
+    um bairro nunca influencia o de outro. Retorna None se o bairro não tem coordenadas.
+    """
+    centro = bairro.get("centro")
+    if not centro:
+        return None
+    lat, lon = centro[0], centro[1]  # coordenadas DESTE bairro
+
+    chuva_proximas = selecionar_proximas(estacoes_chuva, lat, lon)
+    atmos_proximas = selecionar_proximas(estacoes_atmos, lat, lon)
+
+    chuva_1h = interpolar_idw(chuva_proximas, "precipitacao_1h")
+    chuva_24h = interpolar_idw(chuva_proximas, "precipitacao_24h")
+
+    dados_chuva = DadosChuva(
+        precipitacao_1h=chuva_1h or 0.0,
+        precipitacao_24h=chuva_24h or 0.0,
+        estacao_fonte=(
+            f"Interpolado ({len(chuva_proximas)} estações)" if chuva_proximas else "Sem estações disponíveis"
+        ),
+    )
+
+    # Chuva de cada janela de 24 h (0 = últimas 24 h, 1 = 24 a 48 h atrás, ...)
+    historico_chuva = [interpolar_idw(chuva_proximas, f"chuva_d{k}") for k in range(N_JANELAS)]
+
+    meteo = {
+        "chuva_1h": chuva_1h,
+        "chuva_24h": chuva_24h,
+        **{campo: interpolar_idw(atmos_proximas, campo) for campo in CAMPOS_ATMOS},
+        "vento_direcao": interpolar_direcao_vento(atmos_proximas),
+    }
+
+    # Valores reais de cada estação usada, para mostrar no modal
+    fontes_chuva = [
+        {
+            "nome": est["nome"],
+            "distancia_km": round(est["dist"], 2),
+            "distante": est["dist"] > DISTANCIA_CONFIAVEL_KM,
+            **{c: getattr(est["dados"], c, None) for c in CAMPOS_CHUVA},
+        }
+        for est in chuva_proximas
+    ]
+    fontes_atmos = [
+        {
+            "nome": est["nome"],
+            "distancia_km": round(est["dist"], 2),
+            "distante": est["dist"] > DISTANCIA_CONFIAVEL_KM,
+            **{c: getattr(est["dados"], c, None) for c in CAMPOS_ATMOS + ["vento_direcao"]},
+        }
+        for est in atmos_proximas
+    ]
+
+    return {
+        "dados": dados_chuva,
+        "fontes": fontes_chuva,
+        "fontes_atmos": fontes_atmos,
+        "meteo": meteo,
+        "historico": historico_chuva,
+        "sem_chuva": chuva_1h is None and chuva_24h is None,
+        "estacao_distante": any(f["distante"] for f in fontes_chuva),
+    }
+
+
+VERSAO_CODIGO = "2026-09-30-cache-v2"
+
+
+def fontes_saudaveis(resposta: dict) -> bool:
+    """
+    A resposta de /api/dados só ganha o TTL cheio do cache se chuva e maré vieram da APAC agora.
+    Se a APAC falhou (ou foi usado o último dado bom), a resposta fica pouco tempo no cache.
+    """
+    fontes = (resposta.get("metadados") or {}).get("fontes") or {}
+    return all(
+        (fontes.get(nome) or {}).get("ok") and (fontes.get(nome) or {}).get("origem") == "apac"
+        for nome in ("chuva", "mare")
+    )
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Lógica de inicialização (startup)
+    # Na Vercel este evento nem sempre roda; o cache também conecta sob demanda (cache_dados.safe_cache).
     await garantir_cache()
     yield
-    # Lógica de finalização (shutdown)
-    # Na Vercel várias instâncias compartilham o mesmo Redis: limpar tudo no shutdown apagaria o cache das outras.
-    if FastAPICache._backend and not os.getenv("VERCEL"):
-        logger.info("🔌 Fechando conexão com o Redis...")
-        await FastAPICache.clear()
 
 
 app = FastAPI(title="Previsão de Alagamentos - Recife", lifespan=lifespan)
@@ -208,7 +251,7 @@ async def root():
 
 
 @app.get("/api/dados")
-@safe_cache(expire=300, namespace="dados_bairros")  # Cache de 5 minutos com namespace
+@safe_cache(expire=300, namespace="dados_bairros", cachear_se=fontes_saudaveis)  # 5 min se a APAC respondeu; 20 s se falhou
 async def get_dados_dinamicos():
     """API que retorna dados dinâmicos dos bairros, consumindo serviços externos."""
     try:
@@ -268,71 +311,36 @@ async def get_dados_dinamicos():
         if not estacoes_chuva:
             logger.warning("Nenhum dado de chuva utilizável da APAC. Assumindo precipitação zero.")
 
-        # Interpolar chuva e atmosfera para cada bairro (cada uma com suas próprias estações)
+        # Interpolar chuva e atmosfera para cada bairro (cada uma com suas próprias estações).
+        # Cada bairro usa o PRÓPRIO centro; nada é compartilhado entre as iterações.
         dados_por_bairro = {}
-        bairros_sem_chuva = 0
-
         for bairro in BAIRROS_BASE:
-            centro = bairro.get("centro")
-            if not centro:
-                continue
+            resultado = interpolar_bairro(bairro, estacoes_chuva, estacoes_atmos)
+            if resultado is not None:
+                dados_por_bairro[bairro["id"]] = resultado
 
-            chuva_proximas = selecionar_proximas(estacoes_chuva, centro[0], centro[1])
-            atmos_proximas = selecionar_proximas(estacoes_atmos, centro[0], centro[1])
-
-            chuva_1h = interpolar_idw(chuva_proximas, "precipitacao_1h")
-            chuva_24h = interpolar_idw(chuva_proximas, "precipitacao_24h")
-            if chuva_1h is None and chuva_24h is None:
-                bairros_sem_chuva += 1
-
-            dados_chuva = DadosChuva(
-                precipitacao_1h=chuva_1h or 0.0,
-                precipitacao_24h=chuva_24h or 0.0,
-                estacao_fonte=(
-                    f"Interpolado ({len(chuva_proximas)} estações)" if chuva_proximas else "Sem estações no raio"
-                ),
-            )
-
-            # Chuva de cada janela de 24 h (0 = últimas 24 h, 1 = 24 a 48 h atrás, ...)
-            historico_chuva = [interpolar_idw(chuva_proximas, f"chuva_d{k}") for k in range(N_JANELAS)]
-
-            meteo = {
-                "chuva_1h": chuva_1h,
-                "chuva_24h": chuva_24h,
-                **{campo: interpolar_idw(atmos_proximas, campo) for campo in CAMPOS_ATMOS},
-                "vento_direcao": interpolar_direcao_vento(atmos_proximas),
-            }
-
-            # Valores reais de cada estação usada, para mostrar no modal
-            fontes_chuva = [
-                {
-                    "nome": est["nome"],
-                    "distancia_km": round(est["dist"], 2),
-                    **{c: getattr(est["dados"], c, None) for c in CAMPOS_CHUVA},
-                }
-                for est in chuva_proximas
-            ]
-            fontes_atmos = [
-                {
-                    "nome": est["nome"],
-                    "distancia_km": round(est["dist"], 2),
-                    **{c: getattr(est["dados"], c, None) for c in CAMPOS_ATMOS + ["vento_direcao"]},
-                }
-                for est in atmos_proximas
-            ]
-
-            dados_por_bairro[bairro["id"]] = {
-                "dados": dados_chuva,
-                "fontes": fontes_chuva,
-                "fontes_atmos": fontes_atmos,
-                "meteo": meteo,
-                "historico": historico_chuva,
-            }
-
+        bairros_sem_chuva = sum(1 for r in dados_por_bairro.values() if r["sem_chuva"])
+        bairros_distantes = sum(1 for r in dados_por_bairro.values() if r["estacao_distante"])
         if bairros_sem_chuva:
             logger.warning(
-                f"⚠️ {bairros_sem_chuva} bairros sem nenhuma estação pluviométrica em {RAIO_MAX_KM:.0f} km "
-                f"(chuva assumida como zero para eles)."
+                f"⚠️ {bairros_sem_chuva} bairros sem nenhum dado de chuva (chuva assumida como zero para eles)."
+            )
+        if bairros_distantes:
+            logger.warning(
+                f"⚠️ {bairros_distantes} bairros usam estação pluviométrica a mais de "
+                f"{DISTANCIA_CONFIAVEL_KM:.0f} km (estimativa menos confiável)."
+            )
+
+        # Sinal de alerta: se todos os bairros receberam o mesmo valor, quase sempre é falta de cobertura
+        valores_24h = {r["meteo"]["chuva_24h"] for r in dados_por_bairro.values() if r["meteo"]["chuva_24h"] is not None}
+        logger.info(
+            f"Interpolação: {len(estacoes_chuva)} estações de chuva, {len(estacoes_atmos)} atmosféricas, "
+            f"{len(valores_24h)} valores distintos de chuva 24h em {len(dados_por_bairro)} bairros."
+        )
+        if len(dados_por_bairro) > 1 and len(valores_24h) == 1:
+            logger.warning(
+                f"⚠️ Todos os bairros receberam a mesma chuva 24h ({next(iter(valores_24h))} mm). "
+                f"Verifique a cobertura de estações (/api/diagnostico/interpolacao)."
             )
 
         # 2. Processar e calcular o risco para cada bairro
@@ -401,7 +409,8 @@ async def get_dados_dinamicos():
             }
         }
         logger.info(f"✅ Dados dinâmicos enviados. Risco: {alto} Alto, {moderado} Moderado, {baixo} Baixo.")
-        return JSONResponse(content=response)
+        # Devolve um dict (não um objeto Response): é o que o cache serializa com segurança
+        return response
 
     except HTTPException:
         # Preserva o status original (ex.: 503) em vez de convertê-lo em 500
@@ -432,8 +441,7 @@ async def get_dados_radares():
     """
     try:
         radares = await fetch_dados_radares_apac()
-        radares_data = [radar.model_dump() for radar in radares]
-        return JSONResponse(content=radares_data)
+        return [radar.model_dump() for radar in radares]
     except Exception as e:
         logger.error(f"❌ Erro ao carregar dados dos radares: {e}")
         raise HTTPException(status_code=500, detail=f"Erro ao carregar dados dos radares: {e}")
@@ -446,6 +454,68 @@ async def diagnostico_apac():
     Útil para saber se o problema é a rede/região do servidor e não o código.
     """
     return JSONResponse(content=await diagnosticar_apac())
+
+
+@app.get("/api/diagnostico/interpolacao")
+async def diagnostico_interpolacao(limite: int = 6):
+    """
+    Mostra, SEM usar o cache, quais estações cada bairro está usando e quanto deu a interpolação.
+    Serve para descobrir se os valores iguais vêm de falta de estações (todos os bairros usando as
+    mesmas) ou de resposta antiga em cache.
+    """
+    limite = max(1, min(limite, 30))
+    resultado_chuva, resultado_atmos = await asyncio.gather(
+        fetch_all_dados_chuva_apac(), fetch_dados_atmosfericos_apac(), return_exceptions=True
+    )
+    estacoes_chuva = preparar_estacoes(resultado_chuva)
+    estacoes_atmos = preparar_estacoes(resultado_atmos)
+
+    por_bairro = []
+    for bairro in BAIRROS_BASE:
+        r = interpolar_bairro(bairro, estacoes_chuva, estacoes_atmos)
+        if r is not None:
+            por_bairro.append((bairro, r))
+
+    valores_24h = {r["meteo"]["chuva_24h"] for _, r in por_bairro if r["meteo"]["chuva_24h"] is not None}
+    valores_1h = {r["meteo"]["chuva_1h"] for _, r in por_bairro if r["meteo"]["chuva_1h"] is not None}
+    mais_proximas = {r["fontes"][0]["nome"] for _, r in por_bairro if r["fontes"]}
+
+    # amostra espalhada pela lista (não só os primeiros bairros)
+    passo = max(1, len(por_bairro) // limite)
+    amostra = [
+        {
+            "bairro": b.get("nome"),
+            "centro": b.get("centro"),
+            "estacoes_chuva": [{"nome": f["nome"], "km": f["distancia_km"], "24h": f["precipitacao_24h"]} for f in r["fontes"]],
+            "chuva_1h": r["meteo"]["chuva_1h"],
+            "chuva_24h": r["meteo"]["chuva_24h"],
+            "temperatura": r["meteo"]["temperatura"],
+        }
+        for b, r in por_bairro[::passo][:limite]
+    ]
+
+    centros = {tuple(b["centro"]) for b in BAIRROS_BASE if b.get("centro")}
+    return {
+        "versao_codigo": VERSAO_CODIGO,
+        "cache_ativo": await garantir_cache(),
+        "bairros_total": len(BAIRROS_BASE),
+        "centros_distintos": len(centros),
+        "estacoes_chuva_utilizaveis": len(estacoes_chuva),
+        "estacoes_atmosfera_utilizaveis": len(estacoes_atmos),
+        "distancia_confiavel_km": DISTANCIA_CONFIAVEL_KM,
+        "bairros_com_estacao_distante": sum(1 for _, r in por_bairro if r["estacao_distante"]),
+        "estacoes_por_bairro": N_ESTACOES,
+        "bairros_avaliados": len(por_bairro),
+        "valores_distintos_chuva_1h": len(valores_1h),
+        "valores_distintos_chuva_24h": len(valores_24h),
+        "estacoes_mais_proximas_distintas": len(mais_proximas),
+        "fontes": obter_status_fontes(),
+        "amostra": amostra,
+        "estacoes_chuva": [
+            {"nome": e["nome"], "lat": e["lat"], "lon": e["lon"], "24h": e["dados"].precipitacao_24h}
+            for e in estacoes_chuva[:80]
+        ],
+    }
 
 
 @app.get("/health")

@@ -1,295 +1,242 @@
-/* ============================================================
-   S.M.A.R. — TEMA
-   Este arquivo vem DEPOIS do style.css
-   ============================================================ */
+/* ==========================================================================
+   theme.css — carregar DEPOIS de style.css
+   1) Tema claro (ativado por <html data-theme="light">)
+   2) Ajustes que valem nos dois temas (popups do mapa, modal com rolagem)
+   ========================================================================== */
 
-:root {
-    color-scheme: dark;
+/* Faz scrollbars e controles nativos seguirem o tema */
+:root { color-scheme: dark; }
+:root[data-theme="light"] { color-scheme: light; }
 
-    --chart-text: #ffffff;
-    --chart-tooltip-bg: #18181b;
-}
-
+/* --------------------------------------------------------------------------
+   1) TEMA CLARO — sobrescreve as variáveis do style.css
+   -------------------------------------------------------------------------- */
 :root[data-theme="light"] {
-    color-scheme: light;
+  --dark-background: #eef0f4;
+  --dark-surface: #f4f5f8;
+  --dark-card: #ffffff;
+  --dark-card-hover: #eaedf2;
+  --dark-header: #ffffff;
 
-    --dark-background: #eef0f4;
-    --dark-surface: #f4f5f8;
-    --dark-card: #ffffff;
-    --dark-card-hover: #eaedf2;
-    --dark-header: #ffffff;
+  --border-color: #dcdfe6;
+  --border-subtle: rgba(15, 23, 42, 0.10);
 
-    --border-color: #dcdfe6;
-    --border-subtle: rgba(15, 23, 42, 0.10);
+  --text-primary: #18181b;
+  --text-secondary: #52525b;
+  --text-muted: #6b7280;
+  --highlight-color: #09090b;
 
-    --text-primary: #18181b;
-    --text-secondary: #52525b;
-    --text-muted: #6b7280;
+  /* tons um pouco mais escuros para manter contraste sobre fundo branco */
+  --accent-blue: #2563eb;
+  --accent-cyan: #0369a1;
+  --accent-red: #dc2626;
+  --accent-orange: #d97706;
+  --accent-green: #059669;
 
-    --highlight-color: #18181b;
-
-    --accent-blue: #2563eb;
-    --accent-cyan: #0369a1;
-    --accent-red: #dc2626;
-    --accent-orange: #d97706;
-    --accent-green: #059669;
-
-    --shadow-card:
-        0 4px 16px -4px rgba(15, 23, 42, 0.14);
-
-    --chart-text: #18181b;
-    --chart-tooltip-bg: #ffffff;
+  --shadow-card: 0 4px 16px -4px rgba(15, 23, 42, 0.14);
 }
 
-
-/* ============================================================
-   DASHBOARD — TEMA CLARO
-   ============================================================ */
-
-:root[data-theme="light"] body {
-    background-color: var(--dark-background);
-    color: var(--text-primary);
-}
-
-:root[data-theme="light"] .sidebar,
-:root[data-theme="light"] .top-header,
-:root[data-theme="light"] .map-section,
-:root[data-theme="light"] .info-card,
-:root[data-theme="light"] .chart-card {
-    box-shadow: var(--shadow-card);
-}
-
-:root[data-theme="light"] .brand-icon {
-    background:
-        linear-gradient(
-            135deg,
-            rgba(37, 99, 235, 0.10),
-            rgba(14, 165, 233, 0.10)
-        );
-
-    border-color: rgba(14, 165, 233, 0.25);
-}
-
-:root[data-theme="light"] .filter-group select,
-:root[data-theme="light"] .search-input-wrapper input,
-:root[data-theme="light"] .icon-button,
-:root[data-theme="light"] .update-card,
-:root[data-theme="light"] .number-box {
-    background-color: var(--dark-surface);
-    color: var(--text-primary);
+/* Cores que no style.css estão "fixas" para o tema escuro */
+:root[data-theme="light"] .map-legend {
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.25);
 }
 
 :root[data-theme="light"] .search-input-wrapper input:focus {
-    background: #ffffff;
-}
-
-:root[data-theme="light"] .number-box.total {
-    background:
-        linear-gradient(
-            180deg,
-            rgba(14, 165, 233, 0.08) 0%,
-            rgba(244, 245, 248, 0.8) 100%
-        );
-}
-
-:root[data-theme="light"] .number-box.alto {
-    background:
-        linear-gradient(
-            180deg,
-            rgba(239, 68, 68, 0.08) 0%,
-            rgba(244, 245, 248, 0.8) 100%
-        );
-}
-
-:root[data-theme="light"] .number-box.moderado {
-    background:
-        linear-gradient(
-            180deg,
-            rgba(245, 158, 11, 0.08) 0%,
-            rgba(244, 245, 248, 0.8) 100%
-        );
-}
-
-:root[data-theme="light"] .map-legend {
-    background: rgba(255, 255, 255, 0.92);
-    color: var(--text-primary);
-    box-shadow:
-        0 10px 25px -5px rgba(15, 23, 42, 0.18);
-}
-
-:root[data-theme="light"] .legend-item {
-    color: var(--text-secondary);
+  background: #ffffff;
 }
 
 :root[data-theme="light"] .toast {
-    background-color: #ffffff;
-    color: var(--text-primary);
-    box-shadow:
-        0 10px 25px rgba(15, 23, 42, 0.18);
+  background-color: #ffffff;
+  box-shadow: 0 10px 25px rgba(15, 23, 42, 0.18);
 }
 
-
-/* ============================================================
-   MODAIS — BASE
-   ============================================================ */
+:root[data-theme="light"] .bairro-item:hover {
+  border-color: rgba(15, 23, 42, 0.18);
+}
 
 :root[data-theme="light"] .modal-overlay {
-    background: rgba(15, 23, 42, 0.42);
+  background: rgba(15, 23, 42, 0.45);
 }
 
 :root[data-theme="light"] .modal-content {
-    color: var(--text-primary);
+  box-shadow: 0 25px 50px -12px rgba(15, 23, 42, 0.35);
 }
 
-
-/* ============================================================
-   MODAL DO BAIRRO
-   Mantém o MESMO DESIGN/ESTRUTURA do modal original.
-   Só troca as cores quando o tema é claro.
-   ============================================================ */
-
-:root[data-theme="light"] #bairro-modal > div {
-    background: #ffffff !important;
-    color: #18181b !important;
-    border-color: #dcdfe6 !important;
-    box-shadow:
-        0 25px 50px -12px rgba(15, 23, 42, 0.30) !important;
+:root[data-theme="light"] .modal-close:hover {
+  color: var(--text-primary);
 }
 
-:root[data-theme="light"] #bairro-modal .bg-zinc-900 {
-    background-color: #ffffff !important;
+:root[data-theme="light"] .station-table td {
+  border-bottom-color: rgba(15, 23, 42, 0.06);
 }
 
-:root[data-theme="light"] #bairro-modal .bg-zinc-900\/80 {
-    background-color: rgba(255, 255, 255, 0.94) !important;
+/* Selos de risco: texto mais escuro para ler bem sobre fundo claro */
+:root[data-theme="light"] .risk-badge.alto     { color: #b91c1c; background: rgba(220, 38, 38, 0.10); }
+:root[data-theme="light"] .risk-badge.moderado { color: #b45309; background: rgba(217, 119, 6, 0.12); }
+:root[data-theme="light"] .risk-badge.baixo    { color: #047857; background: rgba(5, 150, 105, 0.12); }
+
+/* Números do painel: o degradê termina em branco em vez de quase preto */
+:root[data-theme="light"] .number-box.total {
+  background: linear-gradient(180deg, rgba(3, 105, 161, 0.10) 0%, #ffffff 100%);
+}
+:root[data-theme="light"] .number-box.alto {
+  background: linear-gradient(180deg, rgba(220, 38, 38, 0.10) 0%, #ffffff 100%);
+}
+:root[data-theme="light"] .number-box.moderado {
+  background: linear-gradient(180deg, rgba(217, 119, 6, 0.12) 0%, #ffffff 100%);
 }
 
-:root[data-theme="light"] #bairro-modal .bg-zinc-800 {
-    background-color: #e5e7eb !important;
+:root[data-theme="light"] .icon-button:hover {
+  border-color: rgba(3, 105, 161, 0.4);
 }
 
-:root[data-theme="light"] #bairro-modal .bg-zinc-800\/20 {
-    background-color: rgba(241, 245, 249, 0.75) !important;
+/* --------------------------------------------------------------------------
+   2) AJUSTES NOS DOIS TEMAS
+   -------------------------------------------------------------------------- */
+
+/* Botões do topo da sidebar (tema + PDF) */
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
-:root[data-theme="light"] #bairro-modal .bg-zinc-800\/40 {
-    background-color: rgba(241, 245, 249, 0.90) !important;
+/* Fundo do mapa enquanto os tiles carregam */
+.leaflet-container {
+  background: var(--dark-surface);
 }
 
-:root[data-theme="light"] #bairro-modal .border-zinc-800,
-:root[data-theme="light"] #bairro-modal .border-zinc-800\/40,
-:root[data-theme="light"] #bairro-modal .border-zinc-800\/60 {
-    border-color: #dcdfe6 !important;
+/* Popups do Leaflet seguem o tema (antes ficavam sempre brancos) */
+.leaflet-popup-content-wrapper,
+.leaflet-popup-tip {
+  background: var(--dark-card);
+  color: var(--text-primary);
+  border: 1px solid var(--border-color);
 }
 
-:root[data-theme="light"] #bairro-modal .border-blue-900\/30 {
-    border-color: rgba(37, 99, 235, 0.20) !important;
+.leaflet-popup-close-button {
+  color: var(--text-muted) !important;
 }
 
-:root[data-theme="light"] #bairro-modal .bg-blue-950\/20 {
-    background-color: rgba(37, 99, 235, 0.07) !important;
+/* Modal do bairro: o conteúdo novo é mais alto, então precisa rolar dentro do modal */
+.modal-content {
+  max-height: 90vh;
+  overflow-y: auto;
 }
 
-:root[data-theme="light"] #bairro-modal .text-white {
-    color: #18181b !important;
+/* Transição suave ao trocar de tema */
+body,
+.sidebar,
+.top-header,
+.map-section,
+.info-card,
+.chart-card,
+.bairro-item,
+.number-box,
+.update-card,
+.modal-content {
+  transition: background-color 0.25s ease, border-color 0.25s ease, color 0.25s ease;
 }
 
-:root[data-theme="light"] #bairro-modal .text-zinc-100,
-:root[data-theme="light"] #bairro-modal .text-zinc-200,
-:root[data-theme="light"] #bairro-modal .text-zinc-300 {
-    color: #27272a !important;
+/* --------------------------------------------------------------------------
+   3) AVISO DE FONTES INDISPONÍVEIS (pílula no topo)
+   -------------------------------------------------------------------------- */
+.header-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
-:root[data-theme="light"] #bairro-modal .text-zinc-400 {
-    color: #52525b !important;
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  font-size: 0.78em;
+  font-weight: 700;
+  border: 1px solid transparent;
+  cursor: help;
 }
 
-:root[data-theme="light"] #bairro-modal .text-zinc-500 {
-    color: #6b7280 !important;
+.status-pill.erro {
+  color: #f87171;
+  background: rgba(239, 68, 68, 0.12);
+  border-color: rgba(239, 68, 68, 0.4);
 }
 
-:root[data-theme="light"] #bairro-modal .text-blue-300 {
-    color: #1d4ed8 !important;
+.status-pill.aviso {
+  color: #fbbf24;
+  background: rgba(245, 158, 11, 0.12);
+  border-color: rgba(245, 158, 11, 0.4);
 }
 
-:root[data-theme="light"] #bairro-modal .text-blue-400 {
-    color: #2563eb !important;
+:root[data-theme="light"] .status-pill.erro  { color: #b91c1c; }
+:root[data-theme="light"] .status-pill.aviso { color: #b45309; }
+
+/* --------------------------------------------------------------------------
+   4) MODAL DO BAIRRO (montado com Tailwind em app.js) NO TEMA CLARO
+   Usa seletores por trecho do nome da classe ([class*=...]) para não depender de escapar "/" do Tailwind.
+   -------------------------------------------------------------------------- */
+:root[data-theme="light"] #bairro-modal {
+  background-color: rgba(15, 23, 42, 0.45);
 }
 
-:root[data-theme="light"] #bairro-modal .text-cyan-400 {
-    color: #0369a1 !important;
+:root[data-theme="light"] #bairro-modal [class*="bg-zinc-900"] {
+  background-color: #ffffff;
+  border-color: var(--border-color);
+  color: var(--text-primary);
 }
 
-:root[data-theme="light"] #bairro-modal .hover\:text-white:hover {
-    color: #18181b !important;
+:root[data-theme="light"] #bairro-modal [class*="bg-zinc-800"],
+:root[data-theme="light"] #bairro-modal [class*="bg-zinc-700"] {
+  background-color: var(--dark-surface);
 }
 
-:root[data-theme="light"] #bairro-modal .hover\:bg-zinc-800:hover {
-    background-color: #e5e7eb !important;
+:root[data-theme="light"] #bairro-modal [class*="border-zinc-800"] {
+  border-color: var(--border-color);
 }
 
-:root[data-theme="light"] #bairro-modal .divide-zinc-800\/40 > :not([hidden]) ~ :not([hidden]) {
-    border-color: rgba(15, 23, 42, 0.08) !important;
+:root[data-theme="light"] #bairro-modal [class*="divide-zinc-800"] > :not([hidden]) ~ :not([hidden]) {
+  border-color: var(--border-color);
 }
 
-
-/* ============================================================
-   MODAL DE CONFIGURAÇÕES
-   ============================================================ */
-
-:root[data-theme="light"] #config-modal .modal-content {
-    background: #ffffff;
-    color: #18181b;
-    border-color: #dcdfe6;
+:root[data-theme="light"] #bairro-modal .text-white,
+:root[data-theme="light"] #bairro-modal [class*="text-zinc-100"],
+:root[data-theme="light"] #bairro-modal [class*="text-zinc-200"] {
+  color: var(--text-primary);
 }
 
-:root[data-theme="light"] #config-modal .modal-header {
-    background: #ffffff;
-    border-bottom-color: #dcdfe6;
+:root[data-theme="light"] #bairro-modal [class*="text-zinc-300"],
+:root[data-theme="light"] #bairro-modal [class*="text-zinc-400"] {
+  color: var(--text-secondary);
 }
 
-
-/* ============================================================
-   MAPA — CONTROLES
-   ============================================================ */
-
-:root[data-theme="light"] .leaflet-control-zoom a {
-    background: #ffffff;
-    color: #18181b;
-    border-color: #dcdfe6;
+:root[data-theme="light"] #bairro-modal [class*="text-zinc-500"] {
+  color: var(--text-muted);
 }
 
-:root[data-theme="light"] .leaflet-control-zoom a:hover {
-    background: #f4f5f8;
-    color: #0369a1;
+:root[data-theme="light"] #bairro-modal [class*="text-blue-300"],
+:root[data-theme="light"] #bairro-modal [class*="text-blue-400"],
+:root[data-theme="light"] #bairro-modal [class*="text-cyan-400"] {
+  color: #0369a1;
 }
 
-:root[data-theme="light"] .leaflet-control-attribution {
-    background: rgba(255, 255, 255, 0.90);
-    color: #52525b;
+:root[data-theme="light"] #bairro-modal [class*="bg-blue-950"] {
+  background-color: #e0f2fe;
+}
+:root[data-theme="light"] #bairro-modal [class*="border-blue-900"] {
+  border-color: #bae6fd;
 }
 
-:root[data-theme="light"] .leaflet-control-attribution a {
-    color: #2563eb;
-}
-
-:root[data-theme="light"] .leaflet-popup-content-wrapper,
-:root[data-theme="light"] .leaflet-popup-tip {
-    background: #ffffff;
-    color: #18181b;
-}
-
-:root[data-theme="light"] .leaflet-popup-content {
-    color: #18181b;
-}
-
-
-/* ============================================================
-   RESPONSIVO
-   ============================================================ */
-
-@media (max-width: 640px) {
-    :root[data-theme="light"] #bairro-modal > div {
-        max-height: 94vh;
-    }
-}
+/* Cartão de classificação e selos por nível de risco */
+:root[data-theme="light"] #bairro-modal [class*="bg-red-950"]     { background-color: #fee2e2; }
+:root[data-theme="light"] #bairro-modal [class*="bg-amber-950"]   { background-color: #fef3c7; }
+:root[data-theme="light"] #bairro-modal [class*="bg-emerald-950"] { background-color: #d1fae5; }
+:root[data-theme="light"] #bairro-modal [class*="border-red-900"]     { border-color: #fca5a5; }
+:root[data-theme="light"] #bairro-modal [class*="border-amber-900"]   { border-color: #fcd34d; }
+:root[data-theme="light"] #bairro-modal [class*="border-emerald-900"] { border-color: #6ee7b7; }
+:root[data-theme="light"] #bairro-modal .text-red-400     { color: #b91c1c; }
+:root[data-theme="light"] #bairro-modal .text-amber-400   { color: #b45309; }
+:root[data-theme="light"] #bairro-modal .text-emerald-400 { color: #047857; }
