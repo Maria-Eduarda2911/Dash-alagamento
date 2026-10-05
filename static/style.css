@@ -527,6 +527,28 @@ body {
     color: var(--text-secondary);
 }
 
+.header-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: nowrap;
+}
+
+.risk-alert-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 10px;
+    border: 1px solid rgba(249, 115, 22, 0.45);
+    border-radius: 10px;
+    background: rgba(249, 115, 22, 0.12);
+    color: #fbbf24;
+    font-size: 0.72em;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
 .update-card {
     display: flex;
     align-items: center;
@@ -540,6 +562,7 @@ body {
 
     font-size: 0.78em;
     color: var(--text-secondary);
+    white-space: nowrap;
 }
 
 .update-card strong {

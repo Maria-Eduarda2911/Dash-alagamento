@@ -117,12 +117,6 @@
 
         <!-- CONTEÚDO PRINCIPAL -->
         <main class="main-content">
-            <!-- Banner de Alerta Crítico Global -->
-            <div id="alert-banner" class="alert-banner" style="display: none;">
-                <i class="fa-solid fa-triangle-exclamation"></i>
-                <span id="alert-banner-text"></span>
-            </div>
-
             <!-- Header Superior -->
             <header class="top-header">
                 <div class="header-left">
@@ -131,6 +125,10 @@
                     <span class="header-author">Desenvolvido por: <strong>Maria Eduarda S. Silva</strong> (IFPE)</span>
                 </div>
                 <div class="header-right">
+                    <button id="risk-alert-pill" class="risk-alert-pill" type="button" style="display: none;">
+                        <i class="fa-solid fa-triangle-exclamation"></i>
+                        <span id="risk-alert-pill-text">0 bairros em risco</span>
+                    </button>
                     <div class="update-card">
                         <i class="fa-regular fa-clock"></i>
                         <span>Última Atualização: <strong id="last-update">--:--:--</strong></span>

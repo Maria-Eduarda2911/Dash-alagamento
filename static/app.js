@@ -415,15 +415,15 @@ class FloodMonitoringApp {
         const dataHora = new Date(data.previsao_gerada_em);
         document.getElementById('last-update').textContent = dataHora.toLocaleTimeString('pt-BR');
 
-        const alertBanner = document.getElementById('alert-banner');
-        const alertBannerText = document.getElementById('alert-banner-text');
+        const riskAlertPill = document.getElementById('risk-alert-pill');
+        const riskAlertPillText = document.getElementById('risk-alert-pill-text');
 
         if (stats.alto_risco > 0) {
             const plural = stats.alto_risco === 1 ? 'bairro' : 'bairros';
-            alertBannerText.textContent = `ALERTA: ${stats.alto_risco} ${plural} em ALTO RISCO!`;
-            alertBanner.style.display = 'flex';
+            riskAlertPillText.textContent = `${stats.alto_risco} ${plural} em risco`;
+            riskAlertPill.style.display = 'inline-flex';
         } else {
-            alertBanner.style.display = 'none';
+            riskAlertPill.style.display = 'none';
         }
 
         this.lastStats = stats;
