@@ -36,6 +36,7 @@ class FloodMonitoringApp {
         this.theme = TEMA_PADRAO;
         this.lastStats = null;
         this.lastResponse = null;
+        this.bairroTouchTimer = null;
 
         this.riskColors = {
             ALTO: 'rgba(229, 62, 62, 1)',
@@ -199,6 +200,78 @@ class FloodMonitoringApp {
     }
 
     // ---------- Relatório em PDF 
+    abrirPreviewPdf(pdfDataUri) {
+        const previewWindow = window.open('', '_blank', 'noopener,noreferrer');
+        if (!previewWindow) {
+            const link = document.createElement('a');
+            link.href = pdfDataUri;
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+            link.download = 'relatorio-smar.pdf';
+            link.click();
+            return;
+        }
+
+        const html = `
+            <!doctype html>
+            <html lang="pt-br">
+            <head>
+                <meta charset="UTF-8">
+                <meta name="viewport" content="width=device-width, initial-scale=1.0">
+                <title>Pré-visualização do PDF</title>
+                <style>
+                    html, body {
+                        margin: 0;
+                        height: 100%;
+                        background: #0f172a;
+                        font-family: Arial, sans-serif;
+                    }
+                    body {
+                        display: flex;
+                        flex-direction: column;
+                    }
+                    .pdf-toolbar {
+                        display: flex;
+                        justify-content: space-between;
+                        align-items: center;
+                        gap: 12px;
+                        padding: 12px 16px;
+                        background: #111827;
+                        color: #e5e7eb;
+                        border-bottom: 1px solid rgba(255,255,255,.08);
+                    }
+                    .pdf-toolbar button {
+                        border: none;
+                        border-radius: 999px;
+                        padding: 10px 16px;
+                        font-weight: 700;
+                        background: #2563eb;
+                        color: white;
+                        cursor: pointer;
+                    }
+                    iframe {
+                        flex: 1;
+                        width: 100%;
+                        border: 0;
+                        background: #fff;
+                    }
+                </style>
+            </head>
+            <body>
+                <div class="pdf-toolbar">
+                    <span>Pré-visualização do relatório</span>
+                    <button type="button" onclick="window.print()">Baixar PDF</button>
+                </div>
+                <iframe src="${pdfDataUri}" title="Pré-visualização do relatório em PDF"></iframe>
+            </body>
+            </html>
+        `;
+
+        previewWindow.document.open();
+        previewWindow.document.write(html);
+        previewWindow.document.close();
+    }
+
     async gerarRelatorio() {
         const btn = document.getElementById('config-btn');
         if (!this.lastResponse) {
@@ -214,58 +287,15 @@ class FloodMonitoringApp {
         btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
         try {
             await new Promise(resolve => setTimeout(resolve, 30));
-            
-            // Tenta gerar o PDF permitindo que o módulo abra ou crie a visualização
-            // Se a sua biblioteca suportar output como blob/dataurl:
             const docPdf = await RelatorioPDF.gerar(this.lastResponse, { output: 'datauristring' });
-            
+
             if (typeof docPdf === 'string' && docPdf.startsWith('data:')) {
-                window.open(docPdf, '_blank');
+                this.abrirPreviewPdf(docPdf);
             } else {
-                // Caso o método gerar() já faça o output interno ou retorne outra estrutura
-                console.log("Relatório gerado com sucesso.");
+                console.log('Relatório gerado com sucesso.');
             }
         } catch (error) {
             console.error('Erro ao gerar o PDF:', error);
-            // Fallback caso a biblioteca aceite apenas a chamada original sem parâmetros
-            try {
-                await RelatorioPDF.gerar(this.lastResponse);
-            } catch (innerError) {
-                this.showToast(`Não foi possível gerar o PDF: ${innerError.message}`);
-            }
-        } finally {
-            btn.disabled = false;
-            btn.innerHTML = original;
-        }
-    }async gerarRelatorio() {
-        const btn = document.getElementById('config-btn');
-        if (!this.lastResponse) {
-            this.showToast('Aguarde os dados carregarem para gerar o relatório.');
-            return;
-        }
-        if (typeof RelatorioPDF === 'undefined') {
-            this.showToast('O módulo de relatório não carregou. Recarregue a página.');
-            return;
-        }
-        const original = btn.innerHTML;
-        btn.disabled = true;
-        btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
-        try {
-            await new Promise(resolve => setTimeout(resolve, 30));
-            
-            // Tenta gerar o PDF permitindo que o módulo abra ou crie a visualização
-            // Se a sua biblioteca suportar output como blob/dataurl:
-            const docPdf = await RelatorioPDF.gerar(this.lastResponse, { output: 'datauristring' });
-            
-            if (typeof docPdf === 'string' && docPdf.startsWith('data:')) {
-                window.open(docPdf, '_blank');
-            } else {
-                // Caso o método gerar() já faça o output interno ou retorne outra estrutura
-                console.log("Relatório gerado com sucesso.");
-            }
-        } catch (error) {
-            console.error('Erro ao gerar o PDF:', error);
-            // Fallback caso a biblioteca aceite apenas a chamada original sem parâmetros
             try {
                 await RelatorioPDF.gerar(this.lastResponse);
             } catch (innerError) {
@@ -454,6 +484,34 @@ class FloodMonitoringApp {
         });
     }
 
+    bindBairroLayerEvents(layer, bairro) {
+        const abrirPopup = () => {
+            const bounds = layer.getBounds();
+            if (bounds.isValid()) {
+                layer.openPopup(bounds.getCenter());
+            }
+        };
+
+        layer.on({
+            click: () => this.handleBairroClick(bairro.id),
+            contextmenu: (event) => {
+                if (event?.originalEvent) event.originalEvent.preventDefault?.();
+                this.handleBairroClick(bairro.id);
+            },
+            touchstart: () => {
+                clearTimeout(this.bairroTouchTimer);
+                this.bairroTouchTimer = setTimeout(() => {
+                    this.handleBairroClick(bairro.id);
+                    abrirPopup();
+                }, 220);
+            },
+            touchend: () => clearTimeout(this.bairroTouchTimer),
+            touchmove: () => clearTimeout(this.bairroTouchTimer),
+            mouseover: () => this.highlightBairro(bairro.id, false),
+            mouseout: () => this.unhighlightBairro()
+        });
+    }
+
     updateMap(filteredBairros) {
         this.bairrosLayer.clearLayers();
         this.radaresLayer.clearLayers();
@@ -479,11 +537,7 @@ class FloodMonitoringApp {
                 layer.setStyle(style);
                 const popupContent = this.createBairroPopupContent(bairro);
                 layer.bindPopup(popupContent);
-                layer.on({
-                    click: () => this.handleBairroClick(bairro.id),
-                    mouseover: () => this.highlightBairro(bairro.id, false),
-                    mouseout: () => this.unhighlightBairro()
-                });
+                this.bindBairroLayerEvents(layer, bairro);
             }
         });
 
