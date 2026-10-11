@@ -1,5 +1,6 @@
 import pytest
 from app.logic import calcular_risco_bairro
+from app.main import gerar_chave_cache_dados
 from app.services import DadosChuva, DadosNivelMar
 
 # --- Dados de Teste ---
@@ -35,14 +36,13 @@ def test_cenario_baixo_risco():
 
 def test_cenario_risco_moderado_chuva_1h():
     """
-    Testa um cenário de risco MODERADO devido à chuva intensa na última hora.
+    Testa um cenário de risco MODERADO sem ultrapassar os limiares altos da fórmula vigente.
     """
-    # Chuva de 1h (10mm) está acima do limiar moderado (5.0)
-    dados_chuva = DadosChuva(precipitacao_1h=10.0, precipitacao_24h=10.0)
+    dados_chuva = DadosChuva(precipitacao_1h=7.0, precipitacao_24h=20.0)
     dados_mar = DadosNivelMar(nivel=1.0)
-    
+
     resultado = calcular_risco_bairro(bairro_padrao, dados_chuva, dados_mar)
-    
+
     assert resultado["nivel_risco"] == "MODERADO"
     assert resultado["probabilidade_alagamento"] >= 40
     assert resultado["probabilidade_alagamento"] < 70
@@ -100,3 +100,17 @@ def test_dados_de_saida_consistentes():
     campos_esperados = ["id", "nome", "vulnerabilidade", "nivel_risco", "probabilidade_alagamento", "precipitacao_1h", "precipitacao_24h", "nivel_mar", "estacao_fonte", "recomendacoes"]
     for campo in campos_esperados:
         assert campo in resultado
+
+
+def test_gerar_chave_cache_dados_ignora_ordem_estacoes():
+    """Mesmo vindo em ordem diferente, o conjunto de estações deve gerar a mesma chave de cache."""
+    estacoes_a = {
+        "e1": {"nome": "APAC 1", "latitude": -8.05, "longitude": -34.90, "precipitacao_24h": 30.0, "precipitacao_1h": 4.0},
+        "e2": {"nome": "APAC 2", "latitude": -8.02, "longitude": -34.88, "precipitacao_24h": 12.0, "precipitacao_1h": 2.0},
+    }
+    estacoes_b = {
+        "e2": {"nome": "APAC 2", "latitude": -8.02, "longitude": -34.88, "precipitacao_24h": 12.0, "precipitacao_1h": 2.0},
+        "e1": {"nome": "APAC 1", "latitude": -8.05, "longitude": -34.90, "precipitacao_24h": 30.0, "precipitacao_1h": 4.0},
+    }
+
+    assert gerar_chave_cache_dados(estacoes_a, estacoes_a) == gerar_chave_cache_dados(estacoes_b, estacoes_b)

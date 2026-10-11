@@ -9,7 +9,9 @@ import math
 import os
 import logging
 import time
+import hashlib
 from contextlib import asynccontextmanager
+from collections import OrderedDict
 
 
 # Importações da nova estrutura
@@ -91,6 +93,88 @@ DISTANCIA_CONFIAVEL_KM = 30.0
 
 CAMPOS_CHUVA = ["precipitacao_1h", "precipitacao_3h", "precipitacao_6h", "precipitacao_24h"]
 CAMPOS_ATMOS = ["temperatura", "sensacao_termica", "umidade", "vento_velocidade"]
+
+_CACHE_INTERPOLACAO_BAIRROS = OrderedDict()
+_CACHE_INTERPOLACAO_MAX = 3
+
+
+def _serializar_estacoes(estacoes_por_chave) -> tuple:
+    """Cria uma representação estável para um conjunto de estações, independente da ordem da entrada."""
+    if isinstance(estacoes_por_chave, dict):
+        itens = list(estacoes_por_chave.values())
+    elif isinstance(estacoes_por_chave, (list, tuple)):
+        itens = list(estacoes_por_chave)
+    else:
+        return ()
+
+    registros = []
+    for est in itens:
+        if est is None:
+            continue
+
+        if isinstance(est, dict):
+            dados = est.get("dados")
+            nome = est.get("nome") or (getattr(dados, "nome", "") if dados is not None else "")
+            lat = est.get("lat")
+            lon = est.get("lon")
+            payload = dados if dados is not None else est
+        else:
+            dados = getattr(est, "dados", est)
+            nome = getattr(est, "nome", getattr(dados, "nome", ""))
+            lat = getattr(est, "lat", getattr(dados, "latitude", None))
+            lon = getattr(est, "lon", getattr(dados, "longitude", None))
+            payload = dados
+
+        try:
+            valores = payload.model_dump()
+        except AttributeError:
+            valores = getattr(payload, "__dict__", {}) if payload is not None else {}
+
+        registros.append(
+            (
+                str(nome),
+                float(lat or 0.0),
+                float(lon or 0.0),
+                float(valores.get("precipitacao_1h", getattr(payload, "precipitacao_1h", 0.0)) or 0.0),
+                float(valores.get("precipitacao_24h", getattr(payload, "precipitacao_24h", 0.0)) or 0.0),
+                float(valores.get("temperatura", getattr(payload, "temperatura", 0.0)) or 0.0),
+                float(valores.get("umidade", getattr(payload, "umidade", 0.0)) or 0.0),
+                float(valores.get("vento_velocidade", getattr(payload, "vento_velocidade", 0.0)) or 0.0),
+                float(valores.get("vento_direcao", getattr(payload, "vento_direcao", 0.0)) or 0.0),
+            )
+        )
+
+    return tuple(sorted(registros))
+
+
+def gerar_chave_cache_dados(estacoes_chuva, estacoes_atmos) -> str:
+    """Gera uma chave estável para o conjunto de estações e evitar recalcular a mesma interpolação."""
+    payload = (
+        _serializar_estacoes(estacoes_chuva),
+        _serializar_estacoes(estacoes_atmos),
+    )
+    return hashlib.sha256(repr(payload).encode("utf-8")).hexdigest()
+
+
+def obter_dados_por_bairro_cacheado(estacoes_chuva: list, estacoes_atmos: list):
+    """Reaproveita a interpolação para o mesmo conjunto de estações sem recalcular em cada requisição."""
+    chave = gerar_chave_cache_dados(estacoes_chuva, estacoes_atmos)
+    cache = _CACHE_INTERPOLACAO_BAIRROS.get(chave)
+    if cache is not None:
+        return cache
+
+    dados_por_bairro = {}
+    for bairro in BAIRROS_BASE:
+        resultado = interpolar_bairro(bairro, estacoes_chuva, estacoes_atmos)
+        if resultado is not None:
+            dados_por_bairro[bairro["id"]] = resultado
+
+    _CACHE_INTERPOLACAO_BAIRROS[chave] = dados_por_bairro
+    _CACHE_INTERPOLACAO_BAIRROS.move_to_end(chave)
+    while len(_CACHE_INTERPOLACAO_BAIRROS) > _CACHE_INTERPOLACAO_MAX:
+        _CACHE_INTERPOLACAO_BAIRROS.popitem(last=False)
+
+    return dados_por_bairro
 
 
 def calcular_peso(dist: float) -> float:
@@ -311,13 +395,9 @@ async def get_dados_dinamicos():
         if not estacoes_chuva:
             logger.warning("Nenhum dado de chuva utilizável da APAC. Assumindo precipitação zero.")
 
-        # Interpolar chuva e atmosfera para cada bairro (cada uma com suas próprias estações).
-        # Cada bairro usa o PRÓPRIO centro; nada é compartilhado entre as iterações.
-        dados_por_bairro = {}
-        for bairro in BAIRROS_BASE:
-            resultado = interpolar_bairro(bairro, estacoes_chuva, estacoes_atmos)
-            if resultado is not None:
-                dados_por_bairro[bairro["id"]] = resultado
+        # Interpolar chuva e atmosfera para cada bairro, reaproveitando a mesma interpolação quando o
+        # conjunto de estações não mudou entre requisições consecutivas.
+        dados_por_bairro = obter_dados_por_bairro_cacheado(estacoes_chuva, estacoes_atmos)
 
         bairros_sem_chuva = sum(1 for r in dados_por_bairro.values() if r["sem_chuva"])
         bairros_distantes = sum(1 for r in dados_por_bairro.values() if r["estacao_distante"])

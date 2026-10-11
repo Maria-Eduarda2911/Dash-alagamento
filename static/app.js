@@ -202,10 +202,29 @@ class FloodMonitoringApp {
 
     // ---------- Relatório em PDF 
     abrirPreviewPdf(pdfDataUri) {
-        const previewWindow = window.open('', '_blank', 'noopener,noreferrer');
+        const dataUriToBlobUrl = (dataUrl) => {
+            if (!dataUrl || typeof dataUrl !== 'string') return dataUrl;
+            if (dataUrl.startsWith('blob:')) return dataUrl;
+
+            const [, mimeMatch = 'application/pdf'] = dataUrl.match(/^data:([^;]+);base64/i) || [];
+            const mime = mimeMatch || 'application/pdf';
+            const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
+            const binary = atob(base64);
+            const bytes = new Uint8Array(binary.length);
+
+            for (let i = 0; i < binary.length; i += 1) {
+                bytes[i] = binary.charCodeAt(i);
+            }
+
+            return URL.createObjectURL(new Blob([bytes], { type: mime }));
+        };
+
+        const pdfUrl = dataUriToBlobUrl(pdfDataUri);
+        const previewWindow = window.open('', '_blank', 'noopener,noreferrer,width=1200,height=900');
+
         if (!previewWindow) {
             const link = document.createElement('a');
-            link.href = pdfDataUri;
+            link.href = pdfUrl;
             link.target = '_blank';
             link.rel = 'noopener noreferrer';
             link.download = 'relatorio-smar.pdf';
@@ -221,10 +240,18 @@ class FloodMonitoringApp {
                 <meta name="viewport" content="width=device-width, initial-scale=1.0">
                 <title>Pré-visualização do PDF</title>
                 <style>
+                    :root {
+                        --bg: #0f172a;
+                        --panel: #111827;
+                        --text: #e5e7eb;
+                        --primary: #2563eb;
+                        --primary-strong: #1d4ed8;
+                        --border: rgba(255,255,255,.08);
+                    }
                     html, body {
                         margin: 0;
                         height: 100%;
-                        background: #0f172a;
+                        background: var(--bg);
                         font-family: Arial, sans-serif;
                     }
                     body {
@@ -232,38 +259,99 @@ class FloodMonitoringApp {
                         flex-direction: column;
                     }
                     .pdf-toolbar {
+                        position: sticky;
+                        top: 0;
+                        z-index: 10;
                         display: flex;
                         justify-content: space-between;
                         align-items: center;
                         gap: 12px;
                         padding: 12px 16px;
-                        background: #111827;
-                        color: #e5e7eb;
-                        border-bottom: 1px solid rgba(255,255,255,.08);
+                        background: var(--panel);
+                        color: var(--text);
+                        border-bottom: 1px solid var(--border);
+                        box-shadow: 0 6px 14px rgba(0, 0, 0, 0.15);
                     }
-                    .pdf-toolbar button {
+                    .pdf-title {
+                        font-size: 0.92rem;
+                        font-weight: 700;
+                        white-space: nowrap;
+                        overflow: hidden;
+                        text-overflow: ellipsis;
+                    }
+                    .pdf-actions {
+                        display: flex;
+                        align-items: center;
+                        gap: 10px;
+                        flex-wrap: wrap;
+                        justify-content: flex-end;
+                    }
+                    .pdf-toolbar button, .pdf-toolbar a {
                         border: none;
                         border-radius: 999px;
                         padding: 10px 16px;
                         font-weight: 700;
-                        background: #2563eb;
-                        color: white;
                         cursor: pointer;
+                        text-decoration: none;
+                        display: inline-flex;
+                        align-items: center;
+                        justify-content: center;
+                        transition: transform 0.15s ease, opacity 0.15s ease;
                     }
-                    iframe {
+                    .pdf-toolbar button:hover, .pdf-toolbar a:hover {
+                        transform: translateY(-1px);
+                    }
+                    .pdf-print {
+                        background: #374151;
+                        color: white;
+                    }
+                    .pdf-download {
+                        background: var(--primary);
+                        color: white;
+                    }
+                    .pdf-download:hover {
+                        background: var(--primary-strong);
+                    }
+                    .pdf-view {
                         flex: 1;
                         width: 100%;
+                        min-height: 70vh;
                         border: 0;
                         background: #fff;
+                    }
+                    @media (max-width: 640px) {
+                        .pdf-toolbar {
+                            flex-direction: column;
+                            align-items: stretch;
+                            padding: 10px 12px;
+                        }
+                        .pdf-title {
+                            white-space: normal;
+                            text-align: center;
+                        }
+                        .pdf-actions {
+                            width: 100%;
+                            display: grid;
+                            grid-template-columns: repeat(2, minmax(0, 1fr));
+                            gap: 8px;
+                        }
+                        .pdf-toolbar button, .pdf-toolbar a {
+                            width: 100%;
+                            padding: 12px 10px;
+                            font-size: 0.92rem;
+                        }
                     }
                 </style>
             </head>
             <body>
                 <div class="pdf-toolbar">
-                    <span>Pré-visualização do relatório</span>
-                    <button type="button" onclick="window.print()">Baixar PDF</button>
+                    <span class="pdf-title">Pré-visualização do relatório</span>
+                    <div class="pdf-actions">
+                        <button class="pdf-print" type="button" onclick="window.print()">Imprimir</button>
+                        <a class="pdf-download" href="${pdfUrl}" download="relatorio-smar.pdf" target="_blank" rel="noopener noreferrer">Baixar PDF</a>
+                    </div>
                 </div>
-                <iframe src="${pdfDataUri}" title="Pré-visualização do relatório em PDF"></iframe>
+                <embed class="pdf-view" src="${pdfUrl}" type="application/pdf" title="Pré-visualização do relatório em PDF">
             </body>
             </html>
         `;
