@@ -37,6 +37,7 @@ class FloodMonitoringApp {
         this.lastStats = null;
         this.lastResponse = null;
         this.bairroTouchTimer = null;
+        this.bairroLongPressLocked = false;
 
         this.riskColors = {
             ALTO: 'rgba(229, 62, 62, 1)',
@@ -485,28 +486,48 @@ class FloodMonitoringApp {
     }
 
     bindBairroLayerEvents(layer, bairro) {
-        const abrirPopup = () => {
+        const abrirPopupRapido = () => {
             const bounds = layer.getBounds();
             if (bounds.isValid()) {
+                this.highlightBairro(bairro.id, true);
                 layer.openPopup(bounds.getCenter());
             }
         };
 
+        const cancelarPress = () => {
+            if (this.bairroTouchTimer) {
+                clearTimeout(this.bairroTouchTimer);
+                this.bairroTouchTimer = null;
+            }
+        };
+
+        const iniciarPress = () => {
+            cancelarPress();
+            this.bairroTouchTimer = setTimeout(() => {
+                this.bairroLongPressLocked = true;
+                abrirPopupRapido();
+            }, 260);
+        };
+
         layer.on({
-            click: () => this.handleBairroClick(bairro.id),
+            click: (event) => {
+                if (this.bairroLongPressLocked) {
+                    this.bairroLongPressLocked = false;
+                    if (event?.originalEvent) event.originalEvent.preventDefault?.();
+                    return;
+                }
+                this.handleBairroClick(bairro.id);
+            },
             contextmenu: (event) => {
                 if (event?.originalEvent) event.originalEvent.preventDefault?.();
                 this.handleBairroClick(bairro.id);
             },
-            touchstart: () => {
-                clearTimeout(this.bairroTouchTimer);
-                this.bairroTouchTimer = setTimeout(() => {
-                    this.handleBairroClick(bairro.id);
-                    abrirPopup();
-                }, 220);
-            },
-            touchend: () => clearTimeout(this.bairroTouchTimer),
-            touchmove: () => clearTimeout(this.bairroTouchTimer),
+            touchstart: iniciarPress,
+            mousedown: iniciarPress,
+            touchend: cancelarPress,
+            touchmove: cancelarPress,
+            mouseup: cancelarPress,
+            mouseleave: cancelarPress,
             mouseover: () => this.highlightBairro(bairro.id, false),
             mouseout: () => this.unhighlightBairro()
         });
