@@ -1,16 +1,35 @@
-PolyForm Noncommercial License 1.0.0
+PolyForm Strict License 1.0.0
+https://polyformproject.org/licenses/strict/1.0.0
 
-Copyright (c) 2026 Maria Eduarda Santos Silva
+Required Notice: Copyright (c) 2026 Maria Eduarda Santos Silva
+(https://github.com/Maria-Eduarda2911/Dash-alagamento)
 
-Permission is hereby granted to any person obtaining a copy of this software 
-and associated documentation files (the "Software"), to deal in the Software 
-without restriction, including without limitation the rights to use, copy, 
-modify, merge, publish, and distribute copies of the Software, subject to the 
-following conditions:
+Este software (S.M.A.R. - Sistema de Monitoramento de Alagamentos para o
+Recife) é disponibilizado sob os termos da PolyForm Strict License 1.0.0.
+O texto oficial e completo, que é o que vale juridicamente, está em:
 
-1. Noncommercial Usage: You may not use the Software for commercial purposes.
+    https://polyformproject.org/licenses/strict/1.0.0
 
-2. Copyright Notice: The above copyright notice and this permission notice 
-shall be included in all copies or substantial portions of the Software.
+RESUMO INFORMAL (não substitui o texto oficial)
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.
+  Permitido:
+    - Ler o código e executá-lo para fins não comerciais, como estudo,
+      pesquisa e avaliação acadêmica (inclusive por instituições de ensino).
+
+  Não permitido:
+    - Distribuir cópias do software.
+    - Modificar o software ou criar trabalhos derivados.
+    - Usar o software para fins comerciais.
+
+  Qualquer outro uso depende de autorização por escrito da autora.
+
+DADOS E COMPONENTES DE TERCEIROS
+
+  Esta licença cobre apenas o código e a documentação criados pela autora.
+  Não se aplica a componentes de terceiros, que seguem seus próprios termos:
+    - os dados de limites de bairros e RPAs (bairros.geojson e bairros.csv):
+      Prefeitura da Cidade do Recife, Secretaria de Infraestrutura, conjunto
+      "Área urbana" (https://dados.recife.pe.gov.br/dataset/area-urbana),
+      licenciado sob a Open Data Commons Open Database License (ODbL);
+    - os dados consumidos da API da APAC;
+    - as bibliotecas e frameworks utilizados (FastAPI, Leaflet, Chart.js etc.).

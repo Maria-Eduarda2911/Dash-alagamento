@@ -431,6 +431,7 @@ class FloodMonitoringApp {
     initMap() {
         this.map = L.map('map', { zoomControl: false }).setView([-8.0476, -34.8770], 12);
         L.control.zoom({ position: 'topright' }).addTo(this.map);
+        this.map.attributionControl.addAttribution('Limites: Prefeitura do Recife (ODbL)');
 
         this.tileLayer = this.criarTileLayer(this.theme).addTo(this.map);
 
