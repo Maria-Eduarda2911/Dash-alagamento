@@ -31,7 +31,7 @@ O backend (Python/FastAPI) consome de forma assíncrona uma **única API oficial
 
 | Painel principal | Análise por bairro |
 | :---: | :---: |
-| ![Painel](screenshots/painel.jpeg) | ![Modal](screenshots/modal.jpeg) |
+| ![Painel](screenshots/painel.png) | ![Modal](screenshots/modal.png) |
 
 ---
 
