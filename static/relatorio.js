@@ -1,7 +1,7 @@
 /* ==========================================================================
    relatorio.js — relatório em PDF (jsPDF + jsPDF-AutoTable), gerado no navegador.
    Compara o dia atual (últimas 24 h) com as janelas de 24 h anteriores (até 120 h).
-   Versão Minimalista, Executiva e Profissional para APAC e Defesa Civil.
+   Versão Minimalista, Executiva e Profissional para dados operacionais reais.
    ========================================================================== */
 const RelatorioPDF = (() => {
     const COR = {
@@ -16,7 +16,12 @@ const RelatorioPDF = (() => {
         MODERADO: { fill: [254, 243, 199], text: [180, 83, 9], barra: '#d97706' },
         BAIXO: { fill: [209, 250, 229], text: [4, 120, 87], barra: '#059669' }
     };
-    const NOMES_FONTES = { chuva: 'Chuva (pluviometros)', atmosfera: 'Atmosfera (temp., umidade, vento)', mare: 'Mare', estacoes: 'Estacoes do mapa' };
+    const NOMES_FONTES = {
+        chuva: 'Pluviometria (estações)',
+        atmosfera: 'Variáveis atmosféricas',
+        mare: 'Nível de maré',
+        estacoes: 'Cadastro de estações'
+    };
 
     // ---------- Utilidades ----------
 
@@ -71,20 +76,21 @@ const RelatorioPDF = (() => {
             return linhas;
         }
 
-        // Narrativa solicitada integrada: volume da semana, taxa e quantidade significativa de bairros
         let narrativaSemana = `Nessa semana choveu um total medio de ${fmt(r.hojeMedia)} mm nos bairros`;
         if (r.janelasAnterioresComDado > 0 && r.mediaAnteriores !== null) {
             const diff = r.hojeMedia - r.mediaAnteriores;
-            const comparativo = diff >= 0 ? `superando a media do periodo anterior (${fmt(r.mediaAnteriores)} mm)` : `ficando abaixo da media anterior (${fmt(r.mediaAnteriores)} mm)`;
+            const comparativo = diff >= 0
+                ? `superando a media do periodo anterior (${fmt(r.mediaAnteriores)} mm)`
+                : `ficando abaixo da media anterior (${fmt(r.mediaAnteriores)} mm)`;
             narrativaSemana += `, ${comparativo}.`;
         } else {
-            narrativaSemana += `.`;
+            narrativaSemana += '.';
         }
         linhas.push(narrativaSemana);
 
         const totalAfetados = (r.hojeAlto || 0) + (r.hojeModerado || 0);
         const percentualAfetados = r.hojeMedia > 0 ? ((totalAfetados / 94) * 100).toFixed(1) : 0;
-        
+
         linhas.push(`Houve alagamento potencial ou registro em uma taxa de ${percentualAfetados}% dos bairros monitorados, atingindo uma quantidade significativa de ${totalAfetados} bairros nesse periodo.`);
 
         if (r.hojeMax !== null) {
@@ -125,7 +131,7 @@ const RelatorioPDF = (() => {
             .sort((a, b) =>
                 (peso[b.nivel_risco] - peso[a.nivel_risco]) ||
                 (Number(b.probabilidade_alagamento) - Number(a.probabilidade_alagamento)) ||
-                (Number(b.precipitacao_24h) - Number(b.precipitacao_24h)))
+                (Number(b.precipitacao_24h) - Number(a.precipitacao_24h)))
             .slice(0, limite);
     }
 
@@ -195,13 +201,13 @@ const RelatorioPDF = (() => {
             }
         });
     }
-    // Gráfico aprimorado: Distribuição total de todos os bairros por Região (RPA) e seus níveis
+
     function graficoRiscoPorRpa(bairros) {
         const rpas = {};
         bairros.forEach(b => {
             const rpa = b.rpa ? `RPA ${b.rpa}` : 'Outras';
             if (!rpas[rpa]) rpas[rpa] = { alto: 0, moderado: 0, baixo: 0 };
-            
+
             const nivel = String(b.nivel_risco || 'BAIXO').toUpperCase();
             if (nivel === 'ALTO') rpas[rpa].alto++;
             else if (nivel === 'MODERADO') rpas[rpa].moderado++;
@@ -231,44 +237,6 @@ const RelatorioPDF = (() => {
                 scales: {
                     x: { stacked: true, ticks: { color: '#71717a', font: { size: 11 } }, grid: { display: false } },
                     y: { stacked: true, beginAtZero: true, ticks: { color: '#71717a', font: { size: 11 }, stepSize: 5 }, grid: { color: '#f4f4f5' }, title: { display: true, text: 'Nº de bairros', color: '#71717a', font: { size: 11 } } }
-                }
-            }
-        });
-    }
-
-    // Gráfico aprimorado: Distribuição da Intensidade da Chuva na Última Hora
-    function graficoIntensidadeUltimaHora(bairros) {
-        let fraca = 0, moderada = 0, forte = 0, violenta = 0;
-
-        bairros.forEach(b => {
-            // Tenta ler de diferentes variações possíveis da chave no objeto do backend
-            const c1h = Number(b.precipitacao_1h ?? b.chuva_1h ?? b.valor_1h ?? 0);
-            
-            if (c1h > 50) violenta++;
-            else if (c1h >= 10) forte++;
-            else if (c1h >= 2.5) moderada++;
-            else fraca++;
-        });
-
-        return graficoParaImagem({
-            type: 'bar',
-            data: {
-                labels: ['Fraca (<2.5mm)', 'Mod. (2.5-10mm)', 'Forte (10-50mm)', 'Violenta (>50mm)'],
-                datasets: [{
-                    label: 'Nº de Bairros',
-                    data: [fraca, moderada, forte, violenta],
-                    backgroundColor: ['#93c5fd', '#f59e0b', '#f97316', '#dc2626'],
-                    borderRadius: 2
-                }]
-            },
-            options: {
-                plugins: {
-                    legend: { display: false },
-                    title: { display: true, text: 'Intensidade da Chuva na Última Hora', color: '#27272a', font: { size: 15, weight: '600', family: 'Helvetica' } }
-                },
-                scales: {
-                    x: { ticks: { color: '#71717a', font: { size: 10 } }, grid: { display: false } },
-                    y: { beginAtZero: true, ticks: { color: '#71717a', font: { size: 11 }, stepSize: 10 }, grid: { color: '#f4f4f5' }, title: { display: true, text: 'Nº de bairros', color: '#71717a', font: { size: 11 } } }
                 }
             }
         });
@@ -335,7 +303,7 @@ const RelatorioPDF = (() => {
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(8.5);
         doc.setTextColor(...COR.suave);
-        doc.text('Recife - PE (APAC / Defesa Civil)', 14, 19);
+        doc.text('Recife - PE', 14, 19);
 
         const gerado = dataHoraRecife(dados.previsao_gerada_em);
         doc.text(`Gerado em: ${gerado} (Recife)`, 196, 19, { align: 'right' });
@@ -402,7 +370,7 @@ const RelatorioPDF = (() => {
         margin: { left: 14, right: 14 }
     };
 
-    function rodape(doc, dados) {
+    function rodape(doc) {
         const total = doc.getNumberOfPages();
         for (let i = 1; i <= total; i++) {
             doc.setPage(i);
@@ -412,7 +380,7 @@ const RelatorioPDF = (() => {
             doc.setFont('helvetica', 'normal');
             doc.setFontSize(7.5);
             doc.setTextColor(...COR.suave);
-            doc.text('S.M.A.R. - Relatorio tecnico informativo (nao substitui avisos oficiais da APAC e Defesa Civil).', 14, 291);
+            doc.text('S.M.A.R. - Relatorio tecnico informativo de apoio a decisao (nao substitui comunicados oficiais).', 14, 291);
             doc.text(`Pagina ${i} de ${total}`, 196, 291, { align: 'right' });
         }
     }
@@ -437,7 +405,7 @@ const RelatorioPDF = (() => {
         const indisponiveis = falhas.filter(f => !f.ok).map(f => NOMES_FONTES[f.nome] || f.nome);
         const emCache = falhas.filter(f => f.ok && f.origem === 'cache').map(f => NOMES_FONTES[f.nome] || f.nome);
         if (indisponiveis.length) {
-            y = desenharAviso(doc, `ATENCAO: Dados indisponiveis na APAC (${indisponiveis.join(', ')}). Risco calculado sem estes dados.`, y);
+            y = desenharAviso(doc, `ATENCAO: Fontes indisponiveis (${indisponiveis.join(', ')}). Risco calculado sem estes dados.`, y);
         }
         if (emCache.length) {
             y = desenharAviso(doc, `Aviso: Usando ultimos dados validos em cache para ${emCache.join(', ')}.`, y);
@@ -486,7 +454,6 @@ const RelatorioPDF = (() => {
             });
             y = yFinal(doc, y) + 5;
 
-            // Gráficos Operacionais Substituídos (Chuva Média + Intensidade ou RPA)
             if (window.Chart) {
                 const imgMedia = graficoChuvaMedia(janelas);
                 const imgRpa = graficoRiscoPorRpa(bairros);
@@ -523,28 +490,26 @@ const RelatorioPDF = (() => {
         tabela(doc, {
             ...ESTILO_TABELA,
             startY: y,
-            // Substituindo por uma métrica garantida e útil: Variação em relação à média ou histórico recente
             head: [['Bairro', 'RPA', 'Nivel', 'Indice', 'Chuva 24 h (mm)', 'Historico Janela (-24h)']],
             body: topRisco.map(b => {
-                // Pega o valor da segunda janela do histórico (24 a 48h atrás) se disponível
                 const hist = b.historico_chuva || [];
                 const chuvaOntem = hist[1] !== undefined ? hist[1] : null;
 
                 return [
-                    b.nome, 
-                    b.rpa ?? '--', 
-                    b.nivel_risco, 
-                    fmt(b.probabilidade_alagamento, 0) + '%', 
+                    b.nome,
+                    b.rpa ?? '--',
+                    b.nivel_risco,
+                    fmt(b.probabilidade_alagamento, 0) + '%',
                     fmt(b.precipitacao_24h),
                     temValor(chuvaOntem) ? fmt(chuvaOntem) + ' mm' : '--'
                 ];
             }),
-            columnStyles: { 
-                1: { halign: 'center' }, 
-                2: { halign: 'center', cellWidth: 24 }, 
-                3: { halign: 'right' }, 
-                4: { halign: 'right' }, 
-                5: { halign: 'right' } 
+            columnStyles: {
+                1: { halign: 'center' },
+                2: { halign: 'center', cellWidth: 24 },
+                3: { halign: 'right' },
+                4: { halign: 'right' },
+                5: { halign: 'right' }
             },
             didParseCell: d => { if (d.column.index === 2) estiloNivel(d); }
         });
@@ -558,7 +523,7 @@ const RelatorioPDF = (() => {
             tabela(doc, {
                 ...ESTILO_TABELA,
                 startY: y,
-                head: [['Fonte de Dados (APAC)', 'Status', 'Registros', 'Detalhe']],
+                head: [['Fonte de Dados', 'Status', 'Registros', 'Detalhe']],
                 body: nomesFontes.map(n => {
                     const s = fontes[n];
                     const situacao = !s.ok ? 'INDISPONIVEL' : (s.origem === 'cache' ? 'cache valido' : 'ativo');
@@ -570,16 +535,24 @@ const RelatorioPDF = (() => {
         }
 
         const notas = [
-            'Metodologia: O comparativo emprega janelas moveis de 24 h retroativas (ate 120 h), estruturadas com base nos registros pluviometricos oficiais.',
+            'Metodologia: O comparativo emprega janelas moveis de 24 h retroativas (ate 120 h), estruturadas com base na telemetria ingerida pelo sistema.',
             'Interpolacao espacial: Os totais pluviometricos por bairro sao calculados via Ponderacao pelo Inverso da Distancia (IDW) cobrindo um raio de 30 km.',
             `Modelagem: O indice de risco e uma metrica analitica integrada (0 a 100%), orientada pelo preset atual: ${meta.preset_risco || '--'}.`
         ];
         y = paragrafos(doc, notas, y, { tamanho: 7.5, cor: COR.suave, marcador: false });
 
-        rodape(doc, dados);
+        rodape(doc);
 
         const agora = new Date();
-        const partes = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Recife', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(agora);
+        const partes = new Intl.DateTimeFormat('en-CA', {
+            timeZone: 'America/Recife',
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: false
+        }).formatToParts(agora);
         const p = Object.fromEntries(partes.map(x => [x.type, x.value]));
         doc.save(`relatorio-executivo-smar-${p.year}-${p.month}-${p.day}-${p.hour}${p.minute}.pdf`);
     }
