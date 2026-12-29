@@ -83,6 +83,7 @@
 :root[data-theme="light"] .number-box.alto {
   background: linear-gradient(180deg, rgba(220, 38, 38, 0.10) 0%, #ffffff 100%);
 }
+
 :root[data-theme="light"] .number-box.moderado {
   background: linear-gradient(180deg, rgba(217, 119, 6, 0.12) 0%, #ffffff 100%);
 }
@@ -228,6 +229,17 @@ body,
 }
 :root[data-theme="light"] #bairro-modal [class*="border-blue-900"] {
   border-color: #bae6fd;
+}
+
+:root[data-theme="light"] #bairro-modal .risk-guidance {
+  color: #1f2937;
+  background: #e0f2fe;
+  border-color: #bae6fd;
+}
+
+:root[data-theme="light"] #bairro-modal .risk-guidance h3,
+:root[data-theme="light"] #bairro-modal .risk-guidance-icon {
+  color: #0369a1;
 }
 
 /* Cartão de classificação e selos por nível de risco */

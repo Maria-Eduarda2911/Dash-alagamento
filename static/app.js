@@ -31,7 +31,7 @@ class FloodMonitoringApp {
         this.autoRefreshInterval = null;
         this.pontosAlagamentoLayer = null;
         this.riskChart = null;
-        this.probabilityChart = null;
+        this.riskIndexChart = null;
         this.tileLayer = null;
         this.theme = TEMA_PADRAO;
         this.lastStats = null;
@@ -165,7 +165,7 @@ class FloodMonitoringApp {
 
         if (this.lastStats) {
             this.renderRiskDistributionChart(this.lastStats);
-            this.renderProbabilityByRpaChart(this.bairrosData);
+            this.renderRiskIndexByRpaChart(this.bairrosData);
         }
     }
 
@@ -548,7 +548,7 @@ class FloodMonitoringApp {
 
         this.lastStats = stats;
         this.renderRiskDistributionChart(stats);
-        this.renderProbabilityByRpaChart(this.bairrosData);
+        this.renderRiskIndexByRpaChart(this.bairrosData);
     }
 
     renderBairrosList(filteredBairros) {
@@ -699,35 +699,35 @@ class FloodMonitoringApp {
         });
     }
 
-    renderProbabilityByRpaChart(bairros) {
+    renderRiskIndexByRpaChart(bairros) {
         Chart.defaults.color = this.cssVar('--text-secondary', '#A0A0A0');
         const gridColor = this.cssVar('--border-color', '#27272a');
-        const ctx = document.getElementById('probability-chart').getContext('2d');
+        const ctx = document.getElementById('risk-index-chart').getContext('2d');
         const rpaData = bairros.reduce((acc, bairro) => {
             const rpa = `RPA ${bairro.rpa}`;
-            if (!acc[rpa]) { acc[rpa] = { totalProb: 0, count: 0 }; }
-            acc[rpa].totalProb += bairro.probabilidade_alagamento;
+            if (!acc[rpa]) { acc[rpa] = { totalIndex: 0, count: 0 }; }
+            acc[rpa].totalIndex += bairro.probabilidade_alagamento;
             acc[rpa].count++;
             return acc;
         }, {});
 
         const sortedRpas = Object.keys(rpaData)
-            .map(rpa => ({ name: rpa, avgProb: rpaData[rpa].totalProb / rpaData[rpa].count }))
-            .sort((a, b) => b.avgProb - a.avgProb);
+            .map(rpa => ({ name: rpa, avgIndex: rpaData[rpa].totalIndex / rpaData[rpa].count }))
+            .sort((a, b) => b.avgIndex - a.avgIndex);
 
         const data = {
             labels: sortedRpas.map(r => r.name),
             datasets: [{
-                label: 'Prob. Média de Alagamento (%)',
-                data: sortedRpas.map(r => r.avgProb.toFixed(2)),
+                label: 'Índice de Severidade Médio (0–100)',
+                data: sortedRpas.map(r => r.avgIndex.toFixed(2)),
                 backgroundColor: 'rgba(0, 123, 255, 0.6)',
                 borderColor: this.cssVar('--accent-blue', '#2563eb'),
                 borderWidth: 1
             }]
         };
 
-        if (this.probabilityChart) this.probabilityChart.destroy();
-        this.probabilityChart = new Chart(ctx, {
+        if (this.riskIndexChart) this.riskIndexChart.destroy();
+        this.riskIndexChart = new Chart(ctx, {
             type: 'bar',
             data: data,
             options: {
@@ -800,11 +800,25 @@ class FloodMonitoringApp {
         if (!modal) return;
 
         const recomendacoes = Array.isArray(bairro.recomendacoes) ? bairro.recomendacoes : [];
-        const recomendacoesHtml = recomendacoes.map(rec => `<li class="ml-4 list-disc">${rec}</li>`).join('');
+        const situacao = recomendacoes.find(rec => /^Situação:/i.test(rec));
+        const orientacoes = recomendacoes
+            .filter(rec => rec !== situacao)
+            .map(rec => rec.replace(/^Orientação:\s*/i, ''));
+        const orientacoesHtml = orientacoes
+            .map(rec => `<li>${rec}</li>`)
+            .join('');
 
         const meteo = bairro.meteo || {};
         const tema = this.getThemeRisco(bairro.nivel_risco);
         const tempoDecorrido = 'Atualizado agora';
+        const protocolos = {
+            BAIXO: 'Normalidade / Mobilização',
+            MODERADO: 'Atenção',
+            ALTO: 'Alerta / Alerta Máximo'
+        };
+        const nivelRisco = (bairro.nivel_risco || '').toUpperCase();
+        const protocolo = protocolos[nivelRisco] || 'Orientações preventivas';
+        const indiceSeveridade = bairro.probabilidade_alagamento ?? '--';
 
         modal.innerHTML = `
             <div class="bg-zinc-900 border border-zinc-800 text-zinc-100 rounded-2xl w-full max-w-2xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
@@ -837,10 +851,10 @@ class FloodMonitoringApp {
                                 <span class="px-2.5 py-1 rounded-full text-xs font-bold ${tema.bg} ${tema.text}">
                                     ${(bairro.nivel_risco || '').toUpperCase()}
                                 </span>
-                                <span class="text-2xl font-bold text-white">
-                                    ${bairro.probabilidade_alagamento ?? '--'}%
-                                    <span class="text-xs font-normal text-zinc-400">
-                                        probabilidade
+                                <span class="text-2xl font-bold text-white whitespace-nowrap">
+                                    ${indiceSeveridade} / 100
+                                    <span class="text-xs font-normal text-zinc-400 whitespace-nowrap">
+                                        índice de risco
                                     </span>
                                 </span>
                             </div>
@@ -853,24 +867,24 @@ class FloodMonitoringApp {
                                 ></div>
                             </div>
                             <span class="text-[11px] text-zinc-400 block mt-1 text-right">
-                                Limiar calculado
+                                Escala do índice
                             </span>
                         </div>
                     </div>
 
-                    <div class="bg-blue-950/20 border border-blue-900/30 rounded-xl p-3.5 flex items-start gap-3">
-                        <span class="text-blue-400 text-base mt-0.5">
-                            ℹ️
-                        </span>
-                        <div class="text-xs text-zinc-300 space-y-1 leading-relaxed w-full">
-                            <span class="font-semibold text-blue-300 block">
-                                Recomendações da Defesa Civil
-                            </span>
-                            <ul class="space-y-1 mt-1">
-                                ${recomendacoesHtml || '<li class="ml-4 text-zinc-500">Nenhuma recomendação disponível.</li>'}
+                    <section class="risk-guidance" aria-label="Cenário e orientações">
+                        <i class="fa-solid fa-circle-info risk-guidance-icon" aria-hidden="true"></i>
+                        <div class="risk-guidance-content">
+                            <h3>
+                                Cenário e orientação — ${protocolo}
+                            </h3>
+                            <p class="risk-situation"><strong>Situação:</strong> ${situacao ? situacao.replace(/^Situação:\s*/i, '') : 'Acompanhe as condições locais e os avisos oficiais.'}</p>
+                            <p class="risk-guidance-label"><strong>Orientação para esta classificação:</strong></p>
+                            <ul>
+                                ${orientacoesHtml || '<li>Nenhuma recomendação disponível.</li>'}
                             </ul>
                         </div>
-                    </div>
+                    </section>
 
                     <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
                         <div class="bg-zinc-800/40 border border-zinc-800 p-3 rounded-xl">
@@ -981,6 +995,9 @@ class FloodMonitoringApp {
                             </div>
                         </div>
                     </details>
+                </div>
+                <div class="px-5 py-2.5 text-xs text-zinc-400 border-t border-zinc-800">
+                    <strong>Fonte dos estágios e orientações:</strong> <a class="underline" href="https://acaoinverno.recife.pe.gov.br/" target="_blank" rel="noopener noreferrer">Ação Inverno — Prefeitura do Recife</a>.
                 </div>
             </div>
         `;

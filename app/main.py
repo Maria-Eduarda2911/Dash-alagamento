@@ -12,6 +12,10 @@ import time
 import hashlib
 from contextlib import asynccontextmanager
 from collections import OrderedDict
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+STATIC_DIR = PROJECT_ROOT / "static"
 
 
 # Importações da nova estrutura
@@ -325,13 +329,13 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Previsão de Alagamentos - Recife", lifespan=lifespan)
 
 # Servir arquivos estáticos
-app.mount("/static", StaticFiles(directory="static"), name="static")
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
 @app.get("/")
 async def root():
     """Serve a página principal"""
-    return FileResponse("static/index.html")
+    return FileResponse(STATIC_DIR / "index.html")
 
 
 @app.get("/api/dados")

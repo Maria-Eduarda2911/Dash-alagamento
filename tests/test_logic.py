@@ -1,4 +1,12 @@
+import sys
+from pathlib import Path
+
 import pytest
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
 from app.logic import calcular_risco_bairro
 from app.main import gerar_chave_cache_dados
 from app.services import DadosChuva, DadosNivelMar
@@ -31,8 +39,38 @@ def test_cenario_baixo_risco():
     resultado = calcular_risco_bairro(bairro_padrao, dados_chuva, dados_mar)
     
     assert resultado["nivel_risco"] == "BAIXO"
-    assert "Condições normais, mas fique atento" in resultado["recomendacoes"]
+    assert any("normalidade ou mobilização" in rec for rec in resultado["recomendacoes"])
     assert resultado["probabilidade_alagamento"] < 40
+
+def test_fronteira_moderada_score_exato_40():
+    """Todos os fatores exatamente nos limiares moderados devem produzir score 40."""
+    dados_chuva = DadosChuva(precipitacao_1h=2.5, precipitacao_24h=15.0)
+    dados_mar = DadosNivelMar(nivel=1.9)
+
+    resultado = calcular_risco_bairro(bairro_padrao, dados_chuva, dados_mar)
+
+    assert resultado["nivel_risco"] == "MODERADO"
+    assert resultado["probabilidade_alagamento"] == 40
+
+def test_fronteira_alta_score_exato_70():
+    """Todos os fatores exatamente nos limiares altos devem produzir score 70."""
+    dados_chuva = DadosChuva(precipitacao_1h=10.0, precipitacao_24h=30.0)
+    dados_mar = DadosNivelMar(nivel=2.3)
+
+    resultado = calcular_risco_bairro(bairro_padrao, dados_chuva, dados_mar)
+
+    assert resultado["nivel_risco"] == "ALTO"
+    assert resultado["probabilidade_alagamento"] == 70
+
+def test_mare_alta_sem_chuva_nao_eleva_probabilidade():
+    """A salvaguarda deve impedir que maré alta isolada produza alagamento por drenagem."""
+    dados_chuva = DadosChuva(precipitacao_1h=0.0, precipitacao_24h=0.0)
+    dados_mar = DadosNivelMar(nivel=2.3)
+
+    resultado = calcular_risco_bairro(bairro_padrao, dados_chuva, dados_mar)
+
+    assert resultado["nivel_risco"] == "BAIXO"
+    assert resultado["probabilidade_alagamento"] == 0
 
 def test_cenario_risco_moderado_chuva_1h():
     """
@@ -44,6 +82,8 @@ def test_cenario_risco_moderado_chuva_1h():
     resultado = calcular_risco_bairro(bairro_padrao, dados_chuva, dados_mar)
 
     assert resultado["nivel_risco"] == "MODERADO"
+    assert any("ocorrências localizadas" in rec for rec in resultado["recomendacoes"])
+    assert any("registros de água e gás" in rec for rec in resultado["recomendacoes"])
     assert resultado["probabilidade_alagamento"] >= 40
     assert resultado["probabilidade_alagamento"] < 70
 
@@ -58,8 +98,8 @@ def test_cenario_risco_alto_combinacao():
     resultado = calcular_risco_bairro(bairro_padrao, dados_chuva, dados_mar)
     
     assert resultado["nivel_risco"] == "ALTO"
-    assert "Evite sair de casa, especialmente em áreas baixas" in resultado["recomendacoes"]
-    assert any("Evite sair de casa" in rec for rec in resultado["recomendacoes"])
+    assert any("evite deslocamentos" in rec for rec in resultado["recomendacoes"])
+    assert any("0800 081 3400" in rec for rec in resultado["recomendacoes"])
     assert resultado["probabilidade_alagamento"] >= 70
 
 def test_cenario_risco_alto_por_vulnerabilidade():

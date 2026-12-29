@@ -732,6 +732,86 @@ body {
     gap: 8px;
 }
 
+.info-sources {
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border-color);
+    color: var(--text-secondary);
+    font-size: 0.78rem;
+    line-height: 1.5;
+}
+
+.info-sources h4 {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin-bottom: 6px;
+    font-size: 0.95em;
+    font-weight: 700;
+    color: var(--text-secondary);
+}
+
+.info-sources ul {
+    margin: 0;
+    padding-left: 18px;
+}
+
+.info-sources li + li {
+    margin-top: 3px;
+}
+
+.info-sources a {
+    color: var(--accent-cyan);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.risk-guidance {
+    display: flex;
+    align-items: flex-start;
+    gap: 14px;
+    padding: 16px;
+    border: 1px solid rgba(56, 189, 248, 0.35);
+    border-radius: var(--radius-lg);
+    background: rgba(14, 165, 233, 0.12);
+    color: var(--text-primary);
+    font-size: 0.82rem;
+    line-height: 1.55;
+}
+
+.risk-guidance-icon {
+    flex: none;
+    margin-top: 2px;
+    color: var(--accent-cyan);
+    font-size: 1rem;
+}
+
+.risk-guidance-content {
+    min-width: 0;
+}
+
+.risk-guidance h3 {
+    margin: 0 0 5px;
+    color: var(--accent-cyan);
+    font-size: 0.95rem;
+    font-weight: 700;
+}
+
+.risk-guidance .risk-situation,
+.risk-guidance .risk-guidance-label {
+    margin: 0 0 5px;
+}
+
+.risk-guidance ul {
+    margin: 0;
+    padding-left: 17px;
+    list-style: disc;
+}
+
+.risk-guidance li + li {
+    margin-top: 3px;
+}
+
 .number-box {
     background: var(--dark-surface);
     border: 1px solid var(--border-color);
