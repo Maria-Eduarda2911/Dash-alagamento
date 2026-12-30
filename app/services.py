@@ -14,27 +14,25 @@ from pydantic import BaseModel, Field
 from .historico import calcular_janelas_24h
 from .settings import settings
 
-# Configurar logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 APAC_BASE = "https://api.apac.pe.gov.br/api.php"
 
-# Filtro geográfico usado apenas para a lista de estações/radares mostrada no mapa
+# Filtro geográfico usado apenas para referência de área urbana do Recife
 BBOX_RECIFE: Tuple[float, float, float, float] = (-8.15, -7.90, -35.00, -34.85)
 
-# Leituras mais antigas que isso são descartadas (as datas da APAC não trazem fuso horário;
-# se estiverem em UTC, a idade real pode ser até 3h maior que a calculada).
+# Leituras mais antigas que isso são descartadas (datas da APAC vêm sem fuso explícito)
 MAX_IDADE_HORAS = 6
 
-# Horário de Recife (UTC-3). Servidores como a Vercel rodam em UTC, então não dá para usar datetime.now() puro.
+# Horário de Recife (UTC-3, sem horário de verão)
 FUSO_RECIFE = timezone(timedelta(hours=-3))
 
-# Tentativas e tempos de espera nas chamadas à APAC (a Vercel limita a duração da função)
+# Tentativas e tempos de espera nas chamadas à APAC
 TENTATIVAS = 2
 TIMEOUT_APAC = httpx.Timeout(8.0, connect=4.0)
 
-# Se a APAC falhar, reaproveita o último dado bom desta instância por até este tempo (minutos)
+# Contingência local em memória (minutos) caso a APAC falhe
 RESERVA_MAX_IDADE_MIN = 60
 
 
@@ -46,17 +44,17 @@ def agora_recife() -> datetime:
 # Modelos
 # ----------------------------------------------------------------------------
 class DadosChuva(BaseModel):
-    """Dados de chuva de um bairro (já interpolados) usados no cálculo de risco"""
-    precipitacao_24h: float = Field(default=0.0, description="Precipitação acumulada nas últimas 24 horas em mm.")
-    precipitacao_1h: float = Field(default=0.0, description="Precipitação na última hora em mm.")
+    """Dados de chuva de um bairro (já interpolados) usados no cálculo de risco."""
+    precipitacao_24h: float = Field(default=0.0, description="Precipitação acumulada nas últimas 24 h em mm.")
+    precipitacao_1h: float = Field(default=0.0, description="Precipitação na última 1 h em mm.")
     probabilidade_chuva: float = Field(default=0.0, description="Probabilidade de chuva nas próximas horas (0 a 1).")
     latitude: Optional[float] = Field(default=None, description="Latitude da estação.")
     longitude: Optional[float] = Field(default=None, description="Longitude da estação.")
-    estacao_fonte: Optional[str] = Field(default=None, description="Nome da estação de onde os dados foram coletados.")
+    estacao_fonte: Optional[str] = Field(default=None, description="Origem da estimativa ou estação.")
 
 
 class EstacaoChuva(BaseModel):
-    """Uma estação pluviométrica da APAC (endpoint /precipitacao_acumulada). None = sem leitura."""
+    """Estação pluviométrica da APAC (/precipitacao_acumulada). None = sem leitura."""
     codigo: str
     nome: str
     municipio: Optional[str] = None
@@ -71,7 +69,6 @@ class EstacaoChuva(BaseModel):
     precipitacao_72h: Optional[float] = None
     precipitacao_96h: Optional[float] = None
     precipitacao_120h: Optional[float] = None
-    # Chuva de cada janela de 24 h (d0 = últimas 24 h, d1 = 24 a 48 h atrás, ... d4 = 96 a 120 h atrás)
     chuva_d0: Optional[float] = None
     chuva_d1: Optional[float] = None
     chuva_d2: Optional[float] = None
@@ -80,7 +77,7 @@ class EstacaoChuva(BaseModel):
 
 
 class EstacaoAtmosfera(BaseModel):
-    """Uma estação com variáveis atmosféricas (endpoint /variaveis_atmosfericas). None = sem leitura."""
+    """Estação com variáveis atmosféricas (/variaveis_atmosfericas). None = sem leitura."""
     nome: str
     municipio: Optional[str] = None
     latitude: float
@@ -90,18 +87,18 @@ class EstacaoAtmosfera(BaseModel):
     sensacao_termica: Optional[float] = None
     umidade: Optional[float] = None
     vento_velocidade: Optional[float] = None
-    vento_direcao: Optional[float] = None  # graus (0-360), convertido do texto da APAC
+    vento_direcao: Optional[float] = None
 
 
 class DadosNivelMar(BaseModel):
-    """Dados do nível do mar"""
+    """Dados do nível do mar."""
     nivel: float = Field(default=0.0, description="Nível atual do mar em metros.")
-    tendencia: str = Field(default="estável", description="Tendência do nível do mar (subindo, descendo, estável).")
-    proximas_horas: List[Dict[str, Any]] = Field(default_factory=list, description="Previsão do nível do mar para as próximas horas.")
+    tendencia: str = Field(default="estável", description="Tendência do nível do mar.")
+    proximas_horas: List[Dict[str, Any]] = Field(default_factory=list, description="Previsão horária.")
 
 
 class DadosRadar(BaseModel):
-    """Dados de um radar da APAC"""
+    """Dados de uma estação/radar da APAC."""
     id: str
     nome: str
     latitude: float
@@ -111,12 +108,12 @@ class DadosRadar(BaseModel):
 
 
 class PontoAlagamento(BaseModel):
-    """Dados de um ponto de alagamento, simulando Waze/COP"""
+    """Estrutura de ocorrência viária/alagamento (integração desativada em produção)."""
     id: str
     latitude: float
     longitude: float
     rua: str
-    severidade: str  # Ex: 'MODERADO', 'GRAVE'
+    severidade: str
     timestamp: str
 
 
@@ -128,7 +125,6 @@ _ULTIMO_OK: Dict[str, Dict[str, Any]] = {}
 
 
 def obter_status_fontes() -> Dict[str, Dict[str, Any]]:
-    """Cópia do estado de cada fonte (ok, origem 'apac' ou 'cache', quantidade, erro)."""
     return deepcopy(STATUS_FONTES)
 
 
@@ -140,7 +136,6 @@ def _contar(dados: Any) -> int:
 
 
 def _descrever_erro(e: BaseException) -> str:
-    # str() de alguns erros do httpx (ex.: timeouts) é vazio; o nome da classe diz o que houve
     texto = str(e).strip()
     return f"{type(e).__name__}: {texto}" if texto else type(e).__name__
 
@@ -150,11 +145,7 @@ def com_reserva(
     vazio: Callable[[], Any],
     considerar_vazio: Callable[[Any], bool] = lambda d: not d,
 ):
-    """
-    Envolve uma função de busca na APAC. Ela nunca levanta exceção: em caso de erro ou resposta
-    sem dados úteis, devolve o último dado bom (até RESERVA_MAX_IDADE_MIN minutos) ou um valor vazio,
-    e registra em STATUS_FONTES o que aconteceu, para o painel avisar o usuário.
-    """
+    """Degradação graciosa com recuperação do último dado válido em memória."""
     def decorador(func: Callable[..., Awaitable[Any]]):
         @functools.wraps(func)
         async def wrapper(*args, **kwargs):
@@ -169,16 +160,16 @@ def com_reserva(
                     }
                     return dados
                 erro = "sem dados utilizáveis"
-                logger.warning(f"⚠️ APAC ({fonte}): {erro}.")
+                logger.warning(f"APAC ({fonte}): {erro}.")
             except Exception as e:
                 erro = _descrever_erro(e)
-                logger.error(f"❌ APAC ({fonte}): {erro}")
+                logger.error(f"APAC ({fonte}): {erro}")
 
             reserva = _ULTIMO_OK.get(fonte)
             if reserva:
                 idade_min = (agora_recife() - reserva["quando"]).total_seconds() / 60
                 if idade_min <= RESERVA_MAX_IDADE_MIN:
-                    logger.warning(f"↩️ APAC ({fonte}): usando o último dado bom, de {idade_min:.0f} min atrás.")
+                    logger.warning(f"APAC ({fonte}): usando último dado bom ({idade_min:.0f} min).")
                     STATUS_FONTES[fonte] = {
                         "ok": True, "origem": "cache", "n": _contar(reserva["dados"]),
                         "erro": erro, "atualizado_em": reserva["quando"].isoformat(),
@@ -197,7 +188,6 @@ def com_reserva(
 CHAVES_NOME = ["estacao", "nome_estacao", "nome", "local"]
 CHAVES_ID = ["codigo_estacao", "codigo_gmmc", "id_estacao", "id", "codigo"]
 
-# Campos do JSON de /precipitacao_acumulada -> campos do modelo EstacaoChuva
 CAMPOS_CHUVA = {
     "precipitacao_1h": "1_hora",
     "precipitacao_3h": "3_horas",
@@ -209,7 +199,6 @@ CAMPOS_CHUVA = {
     "precipitacao_120h": "120_horas",
 }
 
-# A APAC devolve a direção do vento como texto ("Sudeste"); convertemos para graus.
 DIRECOES_GRAUS = {
     "norte": 0.0, "n": 0.0,
     "nortenordeste": 22.5,
@@ -231,50 +220,37 @@ DIRECOES_GRAUS = {
 
 
 def higienizar_input_mare(valor_mare: Any) -> float:
-    """
-    Higieniza o input de maré.
-    """
     if not valor_mare:
         return 0.0
     try:
-        valor_limpo = str(valor_mare).strip().replace(',', '.')
-        return float(valor_limpo)
+        return float(str(valor_mare).strip().replace(",", "."))
     except ValueError:
         return 0.0
 
 
 def higienizar_coordenada(valor: Any) -> Optional[float]:
-    """
-    Corrige strings com vírgulas e garante que coordenadas no Brasil
-    sejam negativas (Sul/Oeste), evitando erros de APIs que enviam dados positivos.
-    """
     if valor is None or str(valor).strip() == "":
         return None
     try:
-        coord = float(str(valor).strip().replace(',', '.'))
+        coord = float(str(valor).strip().replace(",", "."))
         return -abs(coord) if coord != 0 else 0.0
     except ValueError:
         return None
 
 
 def extrair_numero(registro: Dict[str, Any], chaves: Sequence[str]) -> Optional[float]:
-    """
-    Procura o primeiro campo existente e numérico entre as chaves candidatas.
-    Valores como "-" ou vazios viram None (não confunde 'ausente' com 0).
-    """
     for chave in chaves:
         valor = registro.get(chave)
         if valor is None or str(valor).strip() == "":
             continue
         try:
-            return float(str(valor).strip().replace(',', '.'))
+            return float(str(valor).strip().replace(",", "."))
         except ValueError:
             continue
     return None
 
 
 def extrair_texto(registro: Dict[str, Any], chaves: Sequence[str]) -> str:
-    """Primeiro campo de texto não vazio entre as chaves candidatas."""
     for chave in chaves:
         valor = registro.get(chave)
         if valor is not None and str(valor).strip() != "":
@@ -288,7 +264,6 @@ def dentro_bbox(lat: float, lon: float, bbox: Tuple[float, float, float, float])
 
 
 def parse_data_leitura(valor: Any) -> Optional[datetime]:
-    """Aceita '2025-06-08 00:00:00' e o formato colado da APAC '2026-09-2820:00:00'."""
     if not valor:
         return None
     texto = str(valor).strip()
@@ -304,17 +279,16 @@ def leitura_recente(valor: Any, max_horas: float = MAX_IDADE_HORAS) -> bool:
     dt = parse_data_leitura(valor)
     if dt is None:
         return False
-    agora = agora_recife().replace(tzinfo=None)  # as datas da APAC vêm sem fuso
+    agora = agora_recife().replace(tzinfo=None)
     idade_horas = (agora - dt).total_seconds() / 3600
-    return idade_horas <= max_horas  # idade negativa (leitura "no futuro" por fuso) conta como recente
+    return idade_horas <= max_horas
 
 
 def direcao_para_graus(valor: Any) -> Optional[float]:
-    """Converte 'Sudeste' (ou um número) em graus. Retorna None se não reconhecer."""
     if valor is None or str(valor).strip() == "":
         return None
     try:
-        return float(str(valor).strip().replace(',', '.')) % 360
+        return float(str(valor).strip().replace(",", ".")) % 360
     except ValueError:
         pass
     texto = unicodedata.normalize("NFKD", str(valor)).encode("ascii", "ignore").decode().lower()
@@ -333,7 +307,6 @@ def extrair_lista(dados_json: Any) -> List[Any]:
 
 
 async def get_json_apac(endpoint: str) -> Any:
-    """GET na APAC com nova tentativa em caso de erro de rede ou 5xx. Levanta a última exceção."""
     ultimo_erro: Optional[BaseException] = None
     for tentativa in range(1, TENTATIVAS + 1):
         try:
@@ -344,7 +317,7 @@ async def get_json_apac(endpoint: str) -> Any:
         except (httpx.RequestError, httpx.HTTPStatusError) as e:
             ultimo_erro = e
             if isinstance(e, httpx.HTTPStatusError) and e.response.status_code < 500:
-                raise  # erro do cliente (4xx): repetir não adianta
+                raise
             logger.warning(f"APAC /{endpoint}: tentativa {tentativa}/{TENTATIVAS} falhou ({_descrever_erro(e)})")
             if tentativa < TENTATIVAS:
                 await asyncio.sleep(0.6 * tentativa)
@@ -357,10 +330,6 @@ async def get_json_apac(endpoint: str) -> Any:
 # ----------------------------------------------------------------------------
 @com_reserva("chuva", vazio=dict)
 async def fetch_all_dados_chuva_apac() -> Dict[str, EstacaoChuva]:
-    """
-    Estações pluviométricas da APAC com chuva acumulada (1h a 120h) e a chuva de cada janela de 24 h.
-    Descarta estações sem coordenadas, com leitura antiga ou sem nenhum valor de chuva.
-    """
     logger.info("Buscando chuva acumulada da APAC (/precipitacao_acumulada)...")
     estacoes: Dict[str, EstacaoChuva] = {}
 
@@ -396,12 +365,8 @@ async def fetch_all_dados_chuva_apac() -> Dict[str, EstacaoChuva]:
         codigo = extrair_texto(item, CHAVES_ID) or str(idx)
         nome = extrair_texto(item, CHAVES_NOME) or f"Estação {codigo}"
 
-        # --- FILTRO EXCLUSIVO PARA ESTAÇÕES DA APAC ---
         nome_upper = nome.upper()
-        if "CEMADEN" in nome_upper:
-            continue
-        # Opcional: se quiser garantir que obrigatoriamente contenha a palavra APAC
-        if "APAC" not in nome_upper:
+        if "CEMADEN" in nome_upper or "APAC" not in nome_upper:
             continue
 
         estacoes[codigo] = EstacaoChuva(
@@ -416,9 +381,8 @@ async def fetch_all_dados_chuva_apac() -> Dict[str, EstacaoChuva]:
         )
 
     logger.info(
-        f"🌧️ APAC chuva: {len(registros)} registros | {sem_coord} sem coordenadas | "
-        f"{desatualizadas} com leitura antiga (> {MAX_IDADE_HORAS}h) | {sem_valor} sem valores | "
-        f"{len(estacoes)} utilizáveis."
+        f"APAC chuva: {len(registros)} registros | {sem_coord} sem coord | "
+        f"{desatualizadas} antigas | {sem_valor} sem valor | {len(estacoes)} utilizáveis."
     )
     return estacoes
 
@@ -428,16 +392,11 @@ async def fetch_all_dados_chuva_apac() -> Dict[str, EstacaoChuva]:
 # ----------------------------------------------------------------------------
 @com_reserva("atmosfera", vazio=dict)
 async def fetch_dados_atmosfericos_apac() -> Dict[str, EstacaoAtmosfera]:
-    """
-    Temperatura, sensação térmica, umidade e vento (velocidade e direção) por localidade.
-    Descarta registros sem coordenadas, com leitura antiga ou sem nenhuma variável.
-    """
     logger.info("Buscando variáveis atmosféricas da APAC (/variaveis_atmosfericas)...")
     estacoes: Dict[str, EstacaoAtmosfera] = {}
 
     registros = extrair_lista(await get_json_apac("variaveis_atmosfericas"))
     sem_coord = desatualizadas = sem_valor = 0
-
 
     for idx, item in enumerate(registros):
         if not isinstance(item, dict):
@@ -454,7 +413,6 @@ async def fetch_dados_atmosfericos_apac() -> Dict[str, EstacaoAtmosfera]:
             desatualizadas += 1
             continue
 
-        # "temp_instatanea" é assim mesmo na API (com o erro de digitação)
         temperatura = extrair_numero(item, ["temp_instatanea", "temp_instantanea", "temperatura"])
         sensacao = extrair_numero(item, ["sensacao_termica"])
         umidade = extrair_numero(item, ["umidade"])
@@ -481,57 +439,46 @@ async def fetch_dados_atmosfericos_apac() -> Dict[str, EstacaoAtmosfera]:
         )
 
     logger.info(
-        f"🌡️ APAC atmosfera: {len(registros)} registros | {sem_coord} sem coordenadas | "
-        f"{desatualizadas} com leitura antiga (> {MAX_IDADE_HORAS}h) | {sem_valor} sem valores | "
-        f"{len(estacoes)} utilizáveis."
+        f"APAC atmosfera: {len(registros)} registros | {sem_coord} sem coord | "
+        f"{desatualizadas} antigas | {sem_valor} sem valor | {len(estacoes)} utilizáveis."
     )
     return estacoes
 
 
 # ----------------------------------------------------------------------------
-# Maré, alagamentos e estações do mapa
+# Maré e estações/radares
 # ----------------------------------------------------------------------------
 @com_reserva("mare", vazio=DadosNivelMar, considerar_vazio=lambda d: d.nivel == 0 and not d.proximas_horas)
 async def fetch_dados_nivel_mar() -> DadosNivelMar:
-    """
-    Obtém os dados do nível do mar do endpoint oficial da APAC.
-    """
     logger.info("Buscando dados de maré da API oficial da APAC...")
     dados_json = await get_json_apac("mare")
-    dados_mare = dados_json if isinstance(dados_json, dict) else (dados_json[0] if isinstance(dados_json, list) and dados_json else {})
+    dados_mare = (
+        dados_json
+        if isinstance(dados_json, dict)
+        else (dados_json[0] if isinstance(dados_json, list) and dados_json else {})
+    )
 
-    nivel_texto = dados_mare.get("nivel") or dados_mare.get("altura") or "0"
-    nivel = higienizar_input_mare(nivel_texto)
-
+    nivel = higienizar_input_mare(dados_mare.get("nivel") or dados_mare.get("altura") or "0")
     tendencia = str(dados_mare.get("tendencia", "estável")).lower()
 
     proximas_horas = []
     previsao_raw = dados_mare.get("proximas_horas", dados_mare.get("previsao", []))
-
     if isinstance(previsao_raw, list):
         for item in previsao_raw:
-            if isinstance(item, dict):
-                hora = item.get("hora", "")
-                altura = item.get("altura", "0")
-                tipo = item.get("tipo", "desconhecido")
+            if isinstance(item, dict) and item.get("hora"):
+                proximas_horas.append({
+                    "hora": str(item["hora"]),
+                    "altura": higienizar_input_mare(item.get("altura", "0")),
+                    "tipo": item.get("tipo", "desconhecido"),
+                })
 
-                if hora:
-                    proximas_horas.append({
-                        "hora": str(hora),
-                        "altura": higienizar_input_mare(altura),
-                        "tipo": tipo
-                    })
-
-    logger.info(f"✅ Maré obtida: {nivel}m")
     return DadosNivelMar(nivel=nivel, tendencia=tendencia, proximas_horas=proximas_horas)
 
 
 async def fetch_pontos_alagamento_waze() -> List[PontoAlagamento]:
-    """
-    Integração com ArcGIS/Waze desativada para produção.
-    """
-    logger.info("Buscando pontos de alagamento: Desativado (ArcGIS removido).")
+    logger.info("Buscando pontos de alagamento: Desativado em produção.")
     return []
+
 
 @com_reserva("estacoes", vazio=list)
 async def fetch_dados_radares_apac() -> List[DadosRadar]:
@@ -539,59 +486,58 @@ async def fetch_dados_radares_apac() -> List[DadosRadar]:
     radares = []
 
     registros = extrair_lista(await get_json_apac("estacoes"))
-
     for idx, item in enumerate(registros):
         if not isinstance(item, dict):
             continue
 
         lat = higienizar_coordenada(item.get("latitude") or item.get("lat"))
         lon = higienizar_coordenada(item.get("longitude") or item.get("lon") or item.get("lng"))
-
         if lat is None or lon is None:
             continue
 
-        # --- FILTRO GEOGRÁFICO EXPANDIDO (Região Metropolitana do Recife) ---
-        # Latitude entre -8.35 e -7.80 | Longitude entre -35.25 e -34.80
+        # Filtro geográfico expandido (Região Metropolitana do Recife)
         if not (-8.35 <= lat <= -7.80 and -35.25 <= lon <= -34.80):
             continue
-        # -------------------------------------------------------------------
 
         nome = extrair_texto(item, CHAVES_NOME).strip("() ").title()
-        
-        # Filtro exclusivo APAC
         nome_upper = nome.upper()
-        if "CEMADEN" in nome_upper or "INMET" in nome_upper:
-            continue
-        if "APAC" not in nome_upper:
+        if "CEMADEN" in nome_upper or "INMET" in nome_upper or "APAC" not in nome_upper:
             continue
 
         estacao_id = extrair_texto(item, CHAVES_ID) or str(idx)
-
         radares.append(DadosRadar(
             id=estacao_id,
-            nome=nome if nome else f"Estação {estacao_id}",
+            nome=nome or f"Estação {estacao_id}",
             latitude=lat,
             longitude=lon,
             precipitacao=0.0,
-            probabilidade_chuva=0.0
+            probabilidade_chuva=0.0,
         ))
 
     return radares
+
+
 # ----------------------------------------------------------------------------
-# Diagnóstico: a APAC está acessível a partir DESTE servidor?
+# Diagnóstico
 # ----------------------------------------------------------------------------
 async def diagnosticar_apac() -> Dict[str, Any]:
-    """Testa cada endpoint uma vez, sem retentativas, e devolve status HTTP ou o tipo de erro e o tempo."""
     async def testar(nome: str) -> Dict[str, Any]:
         inicio = time.monotonic()
         try:
             async with httpx.AsyncClient(timeout=httpx.Timeout(10.0, connect=5.0)) as client:
                 r = await client.get(f"{APAC_BASE}/{nome}")
-            return {"endpoint": nome, "status": r.status_code, "bytes": len(r.content),
-                    "ms": round((time.monotonic() - inicio) * 1000)}
+            return {
+                "endpoint": nome,
+                "status": r.status_code,
+                "bytes": len(r.content),
+                "ms": round((time.monotonic() - inicio) * 1000),
+            }
         except Exception as e:
-            return {"endpoint": nome, "erro": _descrever_erro(e),
-                    "ms": round((time.monotonic() - inicio) * 1000)}
+            return {
+                "endpoint": nome,
+                "erro": _descrever_erro(e),
+                "ms": round((time.monotonic() - inicio) * 1000),
+            }
 
     endpoints = ["mare", "precipitacao_acumulada", "variaveis_atmosfericas", "estacoes"]
     resultados = await asyncio.gather(*[testar(n) for n in endpoints])

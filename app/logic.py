@@ -173,17 +173,13 @@ def calcular_risco_bairro(
         nivel_risco = "BAIXO"
     nivel_por_score = nivel_risco
 
-    if nivel_risco_maximo == "ALTO" and nivel_risco == "BAIXO":
-        nivel_risco = "MODERADO"
-        score_ajustado = max(score_ajustado, cfg.score_risco_moderado)
-    elif nivel_risco_maximo == "ALTO":
-        nivel_risco = "ALTO"
-        score_ajustado = max(score_ajustado, cfg.score_risco_alto)
-    elif nivel_risco_maximo == "MODERADO" and nivel_risco == "BAIXO":
+    # Salvaguarda alinhada ao TCC: limiar alto isolado promove ao mínimo para MODERADO
+    if nivel_risco_maximo in ("ALTO", "MODERADO") and nivel_risco == "BAIXO":
         nivel_risco = "MODERADO"
         score_ajustado = max(score_ajustado, cfg.score_risco_moderado)
 
-    # 4. Indicador numérico exibido na interface (escore operacional arredondado)
+    # 4. Indicador numérico exibido na interface (escore operacional arredondado;
+    #    chave legada mantida por compatibilidade com o payload do frontend)
     sem_chuva = p1 == 0 and p24 == 0
     if p1 == 0 and p24 == 0 and mar == 0:
         prob_alagamento = 0
@@ -205,7 +201,9 @@ def calcular_risco_bairro(
         "score_chuva_1h": round(score_chuva_1h, 1),
         "score_chuva_24h": round(score_chuva_24h, 1),
         "score_nivel_mar": round(score_nivel_mar, 1),
+        "score_climatico_base": round(score_final, 1),
         "score_ponderado": round(score_sem_regra, 1),
+        "score_ajustado_final": round(score_ajustado, 1),
         "nivel_por_score": nivel_por_score,
         "nivel_final": nivel_risco,
         "elevado_por_regra": nivel_risco != nivel_por_score,

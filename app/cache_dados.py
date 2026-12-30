@@ -41,24 +41,24 @@ async def garantir_cache() -> bool:
         return False
     _ultima_tentativa = agora
     try:
-        import redis.asyncio as redis  # importado aqui para o módulo poder ser testado sem redis instalado
+        import redis.asyncio as redis
         cliente = redis.from_url(
             url, encoding="utf-8", decode_responses=True,
             socket_connect_timeout=3, socket_timeout=3,
         )
         await cliente.ping()
         _redis = cliente
-        logger.info("✅ Cache Redis conectado.")
+        logger.info("Cache Redis conectado.")
         return True
     except Exception as e:
-        logger.warning(f"⚠️ Não foi possível conectar ao Redis: {type(e).__name__}: {e}. O cache estará desativado.")
+        logger.warning(f"Não foi possível conectar ao Redis: {type(e).__name__}: {e}. Cache desativado.")
         return False
 
 
 def _descartar_conexao(e: BaseException) -> None:
     """Depois de um erro do Redis, esquece a conexão para reconectar na próxima requisição."""
     global _redis, _ultima_tentativa
-    logger.warning(f"⚠️ Erro no Redis ({type(e).__name__}: {e}); reconectando na próxima requisição.")
+    logger.warning(f"Erro no Redis ({type(e).__name__}: {e}); reconectando na próxima requisição.")
     _redis = None
     _ultima_tentativa = 0.0
 
@@ -109,7 +109,8 @@ def safe_cache(
                     envelope = json.loads(bruto)
                     dados = envelope["d"]
                     if isinstance(dados, dict):
-                        dados = {**dados, "cache": {"hit": True, "idade_s": round(time.time() - envelope["t"])}}
+                        idade = max(0, round(time.time() - float(envelope.get("t", time.time()))))
+                        dados = {**dados, "cache": {"hit": True, "idade_s": idade}}
                     return dados
             except Exception as e:
                 _descartar_conexao(e)
@@ -126,7 +127,7 @@ def safe_cache(
                     envelope = json.dumps({"t": time.time(), "d": resultado}, default=str)
                     await cliente.set(chave, envelope, ex=ttl)
                     if not saudavel:
-                        logger.warning(f"⚠️ Resposta degradada guardada por apenas {ttl}s ({namespace}).")
+                        logger.warning(f"Resposta degradada guardada por apenas {ttl}s ({namespace}).")
                 except Exception as e:
                     _descartar_conexao(e)
 
